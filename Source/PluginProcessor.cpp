@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ParameterText.h"
 #include <charconv>
 
 DoppelgangerProcessor::DoppelgangerProcessor()
@@ -64,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     lcRange.setSkewForCentre (80.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "lowcut", 1 }, "Lowcut", lcRange, 80.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-            { return v <= 20.5f ? String ("aus") : String (juce::roundToInt (v)) + " Hz"; })));
+            { return v <= 20.5f ? String ("aus") : String (juce::roundToInt (v)) + " Hz"; }).withValueFromStringFunction (stromtext::frequency)));
 
     // Angleich-Bereich: nur dazwischen wird angeglichen, ausserhalb bleibt der Take unveraendert
     auto hzText = [] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : String (juce::roundToInt (v)) + " Hz"; };
@@ -72,12 +73,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     mloRange.setSkewForCentre (200.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "matchLow", 1 }, "Angleich ab", mloRange, dop::kMatchLoDefault,
         AudioParameterFloatAttributes().withStringFromValueFunction ([hzText] (float v, int n)
-            { return v <= dop::kMatchLoMin + 0.5f ? String ("ganz unten") : hzText (v, n); })));
+            { return v <= dop::kMatchLoMin + 0.5f ? String ("ganz unten") : hzText (v, n); }).withValueFromStringFunction (stromtext::frequency)));
     NormalisableRange<float> mhiRange (dop::kMatchHiMin, dop::kMatchHiMax, 10.0f);
     mhiRange.setSkewForCentre (6000.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "matchHigh", 1 }, "Angleich bis", mhiRange, dop::kMatchHiDefault,
         AudioParameterFloatAttributes().withStringFromValueFunction ([hzText] (float v, int n)
-            { return v >= dop::kMatchHiMax - 0.5f ? String ("ganz oben") : hzText (v, n); })));
+            { return v >= dop::kMatchHiMax - 0.5f ? String ("ganz oben") : hzText (v, n); }).withValueFromStringFunction ([] (const String& t) { return t.trim().equalsIgnoreCase ("ganz oben") ? dop::kMatchHiMax : stromtext::frequency (t); })));
 
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessOn", 1 }, "De-Esser an", true));
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "deess", 1 }, String (CharPointer_UTF8 ("De-Esser Stärke")),
@@ -87,7 +88,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     dfRange.setSkewForCentre (5500.0f);
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "deessFreq", 1 }, "De-Esser Frequenz", dfRange, 5500.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-            { return String (v / 1000.0f, 1) + " kHz"; })));
+            { return String (v / 1000.0f, 1) + " kHz"; }).withValueFromStringFunction (stromtext::frequency)));
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessListen", 1 }, String (CharPointer_UTF8 ("De-Esser nur S hören")), false));
 
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "leveler", 1 }, "Leveler",
@@ -97,7 +98,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "target", 1 }, "Ziel-Lautheit",
         NormalisableRange<float> (-30.0f, -14.0f, 0.5f), -23.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-            { return String (v, 1) + " LUFS"; })));
+            { return String (v, 1) + " LUFS"; }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t, -23.0f); })));
 
     // Feinabstimmung: fuenf optionale Glockenfilter, Standard flach (0 dB)
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "fineOn", 1 }, "Feinabstimmung an", false));
@@ -109,15 +110,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
         fRange.setSkewForCentre (1000.0f);
         params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "fineHz" + n, 1 }, "Band " + n + " Frequenz", fRange, fineDefaults[k],
             AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-                { return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (juce::roundToInt (v)) + " Hz"; })));
+                { return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (juce::roundToInt (v)) + " Hz"; }).withValueFromStringFunction (stromtext::frequency)));
         params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "fineDb" + n, 1 }, "Band " + n + " Gain",
             NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f,
             AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-                { return String (v, 1) + " dB"; })));
+                { return String (v, 1) + " dB"; }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); })));
         params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "fineQ" + n, 1 }, "Band " + n + String (CharPointer_UTF8 (" Güte")),
             NormalisableRange<float> (0.3f, 8.0f, 0.01f, 0.5f), 1.0f,
             AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
-                { return String (v, 2); })));
+                { return String (v, 2); }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); })));
     }
 
     return { params.begin(), params.end() };
@@ -255,13 +256,19 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
         if (capture)
             for (int i = 0; i < m; ++i)
-                audioLiveFrame.input[(size_t) (liveFill + i)] = ptrs[1] ? 0.5f * (ptrs[0][i] + ptrs[1][i]) : ptrs[0][i];
+            {
+                audioLiveFrame.input[(size_t) (liveFill + i)] = ptrs[0][i];
+                audioLiveFrame.inputRight[(size_t) (liveFill + i)] = ptrs[1] ? ptrs[1][i] : ptrs[0][i];
+            }
         engine.process (ptrs, numCh, m, learnNow ? audioLearnBlock.samples.data() : nullptr,
                         learnNow ? audioLearnBlock.loudnessPower.data() : nullptr);
         if (capture)
         {
             for (int i = 0; i < m; ++i)
-                audioLiveFrame.output[(size_t) (liveFill + i)] = ptrs[1] ? 0.5f * (ptrs[0][i] + ptrs[1][i]) : ptrs[0][i];
+            {
+                audioLiveFrame.output[(size_t) (liveFill + i)] = ptrs[0][i];
+                audioLiveFrame.outputRight[(size_t) (liveFill + i)] = ptrs[1] ? ptrs[1][i] : ptrs[0][i];
+            }
             liveFill += m;
             if (liveFill == dop::kLiveFft) { liveFill = 0; livePrimed = true; }
             if (livePrimed && liveFill % 1024 == 0)
@@ -269,6 +276,7 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 audioLiveFrame.end = liveFill;
                 audioLiveFrame.generation = liveSession;
                 audioLiveFrame.sampleRate = audioFs;
+                audioLiveFrame.channels = numCh;
                 liveQueue.push (audioLiveFrame); // full: skip frame, never wait
             }
         }

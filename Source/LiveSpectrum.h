@@ -12,11 +12,13 @@ public:
     {
         if (! std::isfinite (frame.sampleRate) || frame.sampleRate <= 0.0) return false;
         double energy = 0;
-        for (float x : frame.input) energy += (double) x * x;
+        for (size_t i = 0; i < frame.input.size(); ++i)
+            energy += frame.channels == 2 ? 0.5 * ((double) frame.input[i] * frame.input[i]
+                       + (double) frame.inputRight[i] * frame.inputRight[i]) : (double) frame.input[i] * frame.input[i];
         if (! std::isfinite (energy) || energy / kLiveFft < 9e-8) return false;
         if (fs != frame.sampleRate) prepare (frame.sampleRate);
-        transform (frame.input, frame.end, inDb);
-        transform (frame.output, frame.end, outDb);
+        transform (frame.input, frame.channels == 2 ? &frame.inputRight : nullptr, frame.end, inDb);
+        transform (frame.output, frame.channels == 2 ? &frame.outputRight : nullptr, frame.end, outDb);
         return true;
     }
 private:
@@ -52,12 +54,20 @@ private:
             if (sum > 0) for (auto& w : t.weights) w = (float) (w / sum);
         }
     }
-    void transform (const std::array<float, kLiveFft>& samples, int end, GridCurve& out)
+    void transform (const std::array<float, kLiveFft>& samples, const std::array<float, kLiveFft>* right, int end, GridCurve& out)
     {
         for (int i = 0; i < kLiveFft; ++i)
             work[(size_t) i] = (double) samples[(size_t) ((end + i) & (kLiveFft - 1))] * window[(size_t) i];
         fft.forward (work);
-        for (size_t k = 0; k < power.size(); ++k) power[k] = std::norm (work[k]);
+        const double scale = right != nullptr ? 0.5 : 1.0;
+        for (size_t k = 0; k < power.size(); ++k) power[k] = scale * std::norm (work[k]);
+        if (right != nullptr)
+        {
+            for (int i = 0; i < kLiveFft; ++i)
+                work[(size_t) i] = (double) (*right)[(size_t) ((end + i) & (kLiveFft - 1))] * window[(size_t) i];
+            fft.forward (work);
+            for (size_t k = 0; k < power.size(); ++k) power[k] += scale * std::norm (work[k]);
+        }
         double mean = 0;
         int count = 0;
         for (int g = 0; g < kRefGridPoints; ++g)

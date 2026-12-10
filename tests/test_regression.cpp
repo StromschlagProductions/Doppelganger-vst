@@ -830,4 +830,11 @@ void deesserAutopilotTests()
     }
 }
 
-int main() { spectrumTests(); engineTests(); transitionTests(); learningTests(); fineTests(); deesserSelectivity(); integratedLoudnessTests(); channelLoudnessTests(); fineRateAndAutomationTests(); removedListenTests(); autopilotTests(); deesserAutopilotTests(); std::puts ("DSP, FFT and learning regressions passed"); }
+int main() {
+    {
+        dop::LiveSpectrum a,b;dop::LiveFrame same,opposite;same.channels=opposite.channels=2;
+        for(int i=0;i<dop::kLiveFft;++i){const float x=float(.1*std::sin(i*.1));same.input[i]=same.output[i]=same.inputRight[i]=same.outputRight[i]=x;opposite.input[i]=opposite.output[i]=x;opposite.inputRight[i]=opposite.outputRight[i]=-x;}
+        dop::GridCurve ai,ao,bi,bo;CHECK(a.analyse(same,ai,ao));CHECK(b.analyse(opposite,bi,bo));
+        for(size_t i=0;i<ai.size();++i)CHECK(std::abs(ai[i]-bi[i])<1e-5f && std::abs(ao[i]-bo[i])<1e-5f);
+    }
+ spectrumTests(); engineTests(); transitionTests(); learningTests(); fineTests(); deesserSelectivity(); integratedLoudnessTests(); channelLoudnessTests(); fineRateAndAutomationTests(); removedListenTests(); autopilotTests(); deesserAutopilotTests(); std::puts ("DSP, FFT and learning regressions passed"); }

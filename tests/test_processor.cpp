@@ -694,6 +694,19 @@ void concurrentStateRestore()
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    { // Editable text uses the same units as the display and accepts decimal commas.
+        auto textOwner = std::make_unique<DoppelgangerProcessor>();
+        auto& textProcessor = *textOwner;
+        auto parse = [&] (const char* id, const char* text) { auto* p = textProcessor.apvts.getParameter (id); CHECK (p != nullptr); return p->convertFrom0to1 (p->getValueForText (text)); };
+        CHECK (std::abs (parse ("deessFreq", "5.5 kHz") - (5500.0f)) < 0.02f);
+        CHECK (std::abs (parse ("deessFreq", "5,5 kHz") - (5500.0f)) < 0.02f);
+        CHECK (std::abs (parse ("fineHz3", "1.00 kHz") - (1000.0f)) < 0.02f);
+        CHECK (std::abs (parse ("fineDb1", "-2,5 dB") - (-2.5f)) < 0.02f);
+        CHECK (std::abs (parse ("fineQ1", "0,75") - (0.75f)) < 0.02f);
+        CHECK (std::abs (parse ("matchHigh", "ganz oben") - (20000.0f)) < 0.02f);
+        CHECK (std::abs (parse ("matchLow", "ganz unten") - (20.0f)) < 0.02f);
+    }
+
     if (argc > 1 && juce::String (argv[1]) == "--concurrency")
     {
         concurrentStateRestore(); concurrentHostAndAudio();

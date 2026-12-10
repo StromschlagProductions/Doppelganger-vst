@@ -43,7 +43,8 @@ private:
 constexpr int kLiveFft = 4096;
 struct LiveFrame
 {
-    std::array<float, kLiveFft> input {}, output {};
+    std::array<float, kLiveFft> input {}, output {}, inputRight {}, outputRight {};
+    int channels = 1;
     double sampleRate = 48000.0;
     uint64_t generation = 0;
     int end = 0; // oldest sample in the producer-owned circular frame
