@@ -1,7 +1,8 @@
 {
-  "version": "2.4",
+  "version": "2.5",
   "images": [
     "oberflaeche-dunkel.png",
-    "oberflaeche-hell.png"
+    "oberflaeche-hell.png",
+    "oberflaeche-leveler.png"
   ]
 }

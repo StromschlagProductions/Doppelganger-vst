@@ -127,7 +127,7 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
           "Eine repräsentative Passage mit normaler Sprache lernen. Einzelne Wörter dürfen unterschiedlich laut sein; −23 LUFS ist kein Spitzenpegel von −23 dBFS. "
           "Die grüne Prüfung beschreibt den Mitschnitt und die zugehörigen Einstellungen einschließlich der Abtastrate. Nach einem Abtastratenwechsel bitte neu lernen. Der begrenzte Mitschnitt behält die zuletzt aufgenommenen Samples.");
     body ("Leveler: fährt darüber hinaus sanft wie ein Fader und gleicht leise und laute Passagen an. Der Regler bestimmt den Bereich: "
-          "0 % = aus, 100 % = bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
+          "0 % = aus, 100 % = volle Bereiche. AUTO lernt getrennte Bereiche und langsame Zeiten aus der Aufnahme. LEVELER... oeffnet die Details. Die Schwelle ist ein Abstand unter dem LUFS-Ziel; darunter wird die Verstaerkung gehalten, ohne das Audio stummzuschalten. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
     body ("Messwert oben rechts in der Karte: die gemessene Lautheit des Ausgangs, integriert nach EBU R128, wie sie ein Loudness-Meter am Ende einer "
           "Passage anzeigt (ausreichend leise Abschnitte werden ausgeblendet). Die Messung beginnt bei jedem Wiedergabestart neu, ein Klick setzt sie sofort zurück. "
           "Orange heißt: innerhalb von ±1 LU um das Ziel. Erst nach einigen Sekunden Sprache ist der Wert aussagekräftig.");
@@ -476,6 +476,75 @@ void FineNodes::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
     repaint();
 }
 
+// Leveler detail controls stay in a compact popover, leaving the main workflow unchanged.
+class LevelerPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit LevelerPanel (DoppelgangerProcessor& p, juce::Colour background, juce::Colour foreground) : proc (p), bg (background), fg (foreground)
+    {
+        enabled.setButtonText (juce::String::fromUTF8 ("Gelernte Regelung"));
+        enabled.setClickingTogglesState (true);
+        addAndMakeVisible (enabled);
+        enabledAttachment = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "learnedLeveler", enabled);
+        const char* ids[] { "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" };
+        const char* names[] { "Anheben bis", "Absenken bis", "Schwelle unter Ziel", "Anheben Zeit", "Absenken Zeit" };
+        for (size_t i = 0; i < sliders.size(); ++i)
+        {
+            labels[i].setText (names[i], juce::dontSendNotification);
+            addAndMakeVisible (labels[i]);
+            sliders[i].setSliderStyle (juce::Slider::LinearHorizontal);
+            sliders[i].setTextBoxStyle (juce::Slider::TextBoxRight, false, 84, 22);
+            sliders[i].setTooltip (juce::String::fromUTF8 (i == 2
+                ? "Abstand unter dem LUFS-Ziel. Darunter wird die Regelung gehalten; das Audio bleibt offen."
+                : i < 2 ? "Maximaler Bereich bei Leveler 100 %. Der Leveler-Regler skaliert diesen Bereich."
+                : "Langsame Reaktion auf Lautheitsunterschiede. Keine Kompressor-Attackzeit."));
+            addAndMakeVisible (sliders[i]);
+            attachments[i] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, ids[i], sliders[i]);
+        }
+        setSize (500, 300);
+        startTimerHz (10);
+    }
+    void resized() override
+    {
+        enabled.setBounds (16, 10, 230, 28);
+        for (size_t i = 0; i < sliders.size(); ++i)
+        {
+            labels[i].setBounds (16, 76 + (int) i * 32, 150, 26);
+            sliders[i].setBounds (166, 76 + (int) i * 32, 318, 26);
+        }
+    }
+    void paint (juce::Graphics& g) override
+    {
+        auto value = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load(); };
+        g.fillAll (bg);
+        g.setColour (fg);
+        g.setFont (juce::FontOptions (12.0f));
+        const float strength = value ("leveler") * 0.01f;
+        const bool active = value ("learnedLeveler") > 0.5f;
+        juce::String status = active ? "+" + juce::String (value ("levelUp") * strength, 1)
+            + " / -" + juce::String (value ("levelDown") * strength, 1) + " dB, Schwelle "
+            + juce::String (value ("target") - value ("levelFloor"), 1) + " LUFS"
+            : juce::String::fromUTF8 ("Bisherige Regelung aktiv; AUTO lernt neue Werte nach Learn.");
+        g.drawText (status, 16, 44, 468, 24, juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("Grundkorrektur ") + juce::String (proc.getEngine().meterStaticDb.load(), 1)
+            + " dB   |   Leveler " + juce::String (proc.getEngine().meterRideDb.load(), 1) + " dB",
+            16, 246, 468, 24, juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText (juce::String::fromUTF8 ("Schwellen unterscheiden Flüstern und Rauschen nicht sicher."),
+            16, 272, 468, 20, juce::Justification::centredLeft);
+    }
+private:
+    using APVTS = juce::AudioProcessorValueTreeState;
+    void timerCallback() override { repaint(); }
+    DoppelgangerProcessor& proc;
+    juce::Colour bg, fg;
+    juce::TextButton enabled;
+    std::array<juce::Label, 5> labels;
+    std::array<juce::Slider, 5> sliders;
+    std::unique_ptr<APVTS::ButtonAttachment> enabledAttachment;
+    std::array<std::unique_ptr<APVTS::SliderAttachment>, 5> attachments;
+};
+
 DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcessorEditor (&p), proc (p)
 {
     addAndMakeVisible (content);
@@ -520,7 +589,14 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     setupKnob (deessFreqKnob, "deessFreq", u8 ("FREQUENZ"),
                u8 ("Ab hier sucht und bearbeitet der De-Esser die S-Laute. Mit „Listen“ abhören. Doppelklick: 5,5 kHz"), 5500.0);
     setupKnob (levelerKnob, "leveler", u8 ("LEVELER"),
-               u8 ("Langsamer Ausgleich leiser und lauter Passagen: 0 % = aus, 100 % = bis ±10 dB. Kann die integrierte Lautheit verändern; AUTO misst am Lernmitschnitt nach. Doppelklick: 50 %"), 50.0);
+               u8 ("Langsamer Ausgleich: 0 % = aus, 100 % = volle Bereiche. AUTO lernt Bereiche und Zeiten; LEVELER... oeffnet die Details. AUTO misst am Lernmitschnitt nach. Doppelklick: 50 %"), 50.0);
+    levelerKnob.label.setVisible (false);
+    levelerDetailsButton.setTooltip (u8 ("Gelernte Regelung: getrennte Bereiche, Schwelle und Reaktionszeiten anzeigen und aendern."));
+    levelerDetailsButton.onClick = [this]
+    {
+        juce::CallOutBox::launchAsynchronously (std::make_unique<LevelerPanel> (proc, theme.panel, theme.text), levelerDetailsButton.getBounds(), &content);
+    };
+    content.addAndMakeVisible (levelerDetailsButton);
     setupKnob (targetKnob, "target", u8 ("ZIEL"), u8 ("Ziel für die integrierte Lautheit des Lernmitschnitts. Andere Abschnitte können abweichen. Doppelklick: −23 LUFS"), -23.0);
 
     deessOnButton.setClickingTogglesState (true);
@@ -1145,6 +1221,7 @@ void DoppelgangerEditor::resized()
     deessOnButton.setBounds (358, 340, 60, 28);
     deessListenButton.setBounds (358, 378, 60, 28);
     place (levelerKnob, 500, 330);
+    levelerDetailsButton.setBounds (500, 330, 80, 16);
 
     // Feinabstimmung unten: Schalter links, fuenf Baender mit Frequenz, Verstaerkung und Guete
     fineOnButton.setBounds (24, 478, 70, 28);

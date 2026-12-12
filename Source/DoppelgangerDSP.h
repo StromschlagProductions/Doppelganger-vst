@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 #include "ReferenceCurves.h"
+#include "LearnedLeveler.h"
 
 namespace dop
 {
@@ -220,6 +221,7 @@ using GridCurve = std::array<float, (size_t) kRefGridPoints>;
 
 struct LearnedProfile
 {
+    LevelerSettings leveler;
     GridCurve curveDb {};
     float pitchHz = 0.0f;       // 0 = keine Tonhoehe erkannt
     float speechSeconds = 0.0f;
@@ -237,7 +239,7 @@ inline bool isValidProfile (const LearnedProfile& p)
 {
     for (float v : p.curveDb)
         if (! std::isfinite (v) || v < -60.01f || v > 40.01f) return false;
-    return p.loudnessChannels >= 1 && p.loudnessChannels <= 2
+    return (! p.leveler.valid || validLevelerSettings (p.leveler)) && p.loudnessChannels >= 1 && p.loudnessChannels <= 2
         && std::isfinite (p.pitchHz) && p.pitchHz >= 0 && p.pitchHz <= 2000
         && std::isfinite (p.speechSeconds) && p.speechSeconds >= 0
         && std::isfinite (p.loudnessLufs) && p.loudnessLufs >= -100 && p.loudnessLufs <= 24
@@ -518,6 +520,7 @@ public:
             }
             if (nb > 0) p.typicalOffsetDb = (float) std::clamp (sdb / nb - p.loudnessLufs, -8.0, 0.0);
         }
+        p.leveler = learnLeveler (blocks, p.loudnessLufs);
         p.noiseSnrDb = noiseSnrDb();
         p.clippedSamples = (int) std::min<int64_t> (clipped, 1000000000);
         p.valid = true;
@@ -1042,6 +1045,8 @@ inline float eqLoudnessDeltaDb (const GridCurve& takeDb, const GridCurve& corrDb
 //==============================================================================
 struct EngineParams
 {
+    bool learnedLeveler = false; // false preserves the 2.3 gain rider exactly
+    LevelerSettings levelerSettings;
     float lowcutHz = 80.0f;      // <= 20 = aus
     bool fineOn = false;                              // Feinabstimmung an
     std::array<float, kFineBands> fineHz { 100.0f, 300.0f, 1000.0f, 3000.0f, 8000.0f };
@@ -1102,8 +1107,8 @@ public:
         const double dt = 16.0 / fs;
         staticCoef = 1.0 - std::exp (-dt / 0.05);
         rideOffCoef = 1.0 - std::exp (-dt / 0.5);
-        rideUpCoef = 1.0 - std::exp (-dt / 1.5);
-        rideDownCoef = 1.0 - std::exp (-dt / 0.8);
+        rideUpCoef = 1.0 - std::exp (-dt / (params.learnedLeveler ? params.levelerSettings.upSeconds : 1.5));
+        rideDownCoef = 1.0 - std::exp (-dt / (params.learnedLeveler ? params.levelerSettings.downSeconds : 0.8));
         rideSmoothCoef = 1.0 - std::exp (-dt / 0.3);
         guardRel = 1.0 - std::exp (-1.0 / (0.08 * fs));
         guardCeiling = std::pow (10.0, kPeakCeilingDb / 20.0);
@@ -1132,7 +1137,7 @@ public:
         fading = false; fadePos = 0;
         hiPow = fullPow = 0.0; deessGain = 1.0; shelfDb = 0.0; shelf = Biquad {};
         msK = outMs = 0.0;
-        ride1 = ride2 = 0.0;
+        ride1 = ride2 = 0.0; levelerSpeech = false;
         staticDb = std::isfinite (desiredStaticDb()) ? desiredStaticDb() : 0.0;   // sofort richtig, kein Einschwingen
         gainStatic = std::pow (10.0, staticDb / 20.0);
         staticSnapPending = true;   // die Kanalzahl steht erst beim naechsten process() fest
@@ -1160,6 +1165,18 @@ public:
         p.takeLufs = finiteClamp (p.takeLufs, -100, 24, -100);
         p.rideOffsetDb = finiteClamp (p.rideOffsetDb, -8, 0, -2.5f);
         p.calibDb = finiteClamp (p.calibDb, -kMaxCalibDb, kMaxCalibDb, 0);
+        p.levelerSettings.upDb = finiteClamp (p.levelerSettings.upDb, 0, 10, 3);
+        p.levelerSettings.downDb = finiteClamp (p.levelerSettings.downDb, 0, 10, 4);
+        p.levelerSettings.floorBelowTargetDb = finiteClamp (p.levelerSettings.floorBelowTargetDb, 6, 40, 16);
+        p.levelerSettings.upSeconds = finiteClamp (p.levelerSettings.upSeconds, 0.5f, 4, 1.5f);
+        p.levelerSettings.downSeconds = finiteClamp (p.levelerSettings.downSeconds, 0.3f, 3, 0.8f);
+        if (p.learnedLeveler != params.learnedLeveler || p.levelerSettings.upSeconds != params.levelerSettings.upSeconds
+            || p.levelerSettings.downSeconds != params.levelerSettings.downSeconds)
+        {
+            const double dt = 16.0 / fs;
+            rideUpCoef = 1.0 - std::exp (-dt / (p.learnedLeveler ? p.levelerSettings.upSeconds : 1.5));
+            rideDownCoef = 1.0 - std::exp (-dt / (p.learnedLeveler ? p.levelerSettings.downSeconds : 0.8));
+        }
         // Feinabstimmung: Koeffizienten nur bei Aenderung neu rechnen
         const bool fineChanged = fineDirty || p.fineOn != params.fineOn || p.fineHz != params.fineHz
                                  || p.fineDb != params.fineDb || p.fineQ != params.fineQ;
@@ -1237,7 +1254,7 @@ public:
             gainStatic = std::pow (10.0, staticDb / 20.0);
         }
         if (intResetRequest.exchange (false)) clearIntegrated();
-        if (levelerResetRequest.exchange (false)) { ride1 = ride2 = 0.0; gainRide = 1.0; msK = 0.0; }
+        if (levelerResetRequest.exchange (false)) { ride1 = ride2 = 0.0; gainRide = 1.0; msK = 0.0; levelerSpeech = false; }
         const double invCh = 1.0 / numCh;
         // De-Esser: Schwelle (Anteil der Hoehen ueber der Frequenz an der Gesamtleistung) und maximale Absenkung
         const double dAmt = params.deessOn ? std::clamp ((double) params.deess, 0.0, 1.0) : 0.0;
@@ -1450,7 +1467,28 @@ private:
         // Bezug: der typische Sprechpegel bei Ziel-Lautheit. So hebt der Leveler leise Stellen an und senkt laute ab,
         // ohne die Gesamtlautheit zu veraendern.
         const double target = params.targetLufs + params.rideOffsetDb;
-        if (range <= 0.01)
+        if (params.learnedLeveler)
+        {
+            const double up = params.levelerSettings.upDb * params.leveler;
+            const double down = params.levelerSettings.downDb * params.leveler;
+            const double floor = params.targetLufs - params.levelerSettings.floorBelowTargetDb;
+            // Hysteresis prevents noise near the threshold from repeatedly opening/closing control.
+            if (lufs > floor + 1.0) levelerSpeech = true;
+            if (lufs < floor - 1.0) levelerSpeech = false;
+            if (params.leveler <= 0.001f || (up < 0.01 && down < 0.01))
+                ride1 += rideOffCoef * (0.0 - ride1);
+            else if (levelerSpeech)
+            {
+                const double error = target - lufs;
+                const double wanted = 0.7 * std::copysign (std::max (0.0, std::abs (error) - 1.0), error);
+                const double desired = std::clamp (wanted, -down, up);
+                const double coef = desired > ride1 ? rideUpCoef : rideDownCoef;
+                ride1 += coef * (desired - ride1);
+            }
+            // Below the floor, hold gain: never gate, expand, or mute the signal.
+            ride1 = std::clamp (ride1, -down, up);
+        }
+        else if (range <= 0.01)
             ride1 += rideOffCoef * (0.0 - ride1);
         else if (lufs > target - 16.0)   // Sprache (Pausen und Atmer liegen darunter)
         {
@@ -1493,6 +1531,7 @@ private:
     double detAtt = 0, detRel = 0;
     double envAtt = 0, envRel = 0, hiPow = 0, fullPow = 0, deessGain = 1, shelfDb = 0;
     double loudCoef = 0, msK = 0, outMs = 0;
+    bool levelerSpeech = false;
     double staticDb = 0, ride1 = 0, ride2 = 0, gainRide = 1;
     double listenMix = 0, listenStep = 1;
     double guardGain = 1, guardRel = 0, guardCeiling = 0.891;

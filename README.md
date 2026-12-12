@@ -1,6 +1,6 @@
 # DOPPELGANGER – Audio Drama Voice Matcher
 
-Aktuell: **2.4** · [Änderungen und Hinweise](docs/releases/2.4.md)
+Veröffentlicht: **2.4** · [Änderungen und Hinweise](docs/releases/2.4.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dunkel.png">
@@ -99,7 +99,7 @@ gelerntem Eingang (blau), Korrektur (orange) und dem Ausgang live (grün). Darun
 | De-Esser | **Frequenz** | 3–10 kHz, Standard 5,5 kHz: ab hier sucht und bearbeitet der De-Esser die S-Laute. |
 | De-Esser | **Anzeige** | Balken = aktuelle Absenkung (0 bis 12 dB, Strich = letzte Spitze), daneben ein Verlauf der letzten Sekunden: jeder Ausschlag ist ein erkannter und gedämpfter S-Laut. |
 | De-Esser | **LISTEN** | Spielt die tatsächlich entfernten Anteile ab (Differenz vor/nach der Absenkung). Ohne Absenkung bleibt es still. Aktiv zeigt der Knopf **DIFF**; für den normalen Klang wieder ausschalten. |
-| Lautheit | **Leveler** | Fährt sanft wie ein Fader und gleicht leise und laute Passagen an: 0 % = aus, 100 % = bis ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach und kompensiert sie innerhalb der Korrekturgrenzen. |
+| Lautheit | **Leveler** | Fährt sanft wie ein Fader und gleicht leise und laute Passagen an: 0 % = aus, 100 % = volle Bereiche. AUTO lernt getrennte Bereiche und Reaktionszeiten aus dem Material; **LEVELER...** öffnet die Details. Alte Projekte behalten bis zum erneuten Lernen die bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach und kompensiert sie innerhalb der Korrekturgrenzen. |
 | Lautheit | **Ziel** | Ziel für die integrierte Lautheit des Lernmitschnitts: −30 bis −14 LUFS, Standard −23 LUFS. |
 | Lautheit | **Messwert** | Oben rechts in der Karte: gemessene Lautheit des Ausgangs, integriert nach EBU R128 (ausreichend leise Abschnitte ausgeblendet), wie ein Loudness-Meter am Ende einer Passage. Beginnt bei jedem Wiedergabestart neu, Klick = zurücksetzen. Orange = innerhalb ±1 LU um das Ziel. |
 | EQ | **AN / AUS** | Schaltet die fünf Bänder der Feinabstimmung nach dem Angleich zu. Standard aus; aus oder mit allen Bändern auf 0 dB klingt die Spur unverändert. Oben rechts im Klangbild zeigt **EQ AN** (orange) oder **EQ AUS** (grau) den Zustand. |
@@ -156,10 +156,13 @@ Die Referenzen enden bei ca. 16 kHz (Codec-Grenze). Darüber korrigiert das Plug
 
 ## Versionen
 
+Entwicklung: **2.5** mit lernender Leveler-Regelung. Die automatische Veröffentlichung ist noch nicht freigegeben.
+
 Die Versionsnummer steht in der Datei `VERSION`, im Plugin-Kopf und im Namen der Release. Sie wird bei jeder
 Änderung hochgezählt. Alle Einzelheiten stehen in den [Änderungen](CHANGELOG.md), das Versionsschema in
 [Versionsnummern](docs/VERSIONING.md).
 
+- **2.5** – Lernende Leveler-Regelung mit getrennten Bereichen, Hintergrundschwelle und langsamen Reaktionszeiten. Noch in Prüfung. [Release-Hinweise](docs/releases/2.5.md).
 - **2.3** – Zuverlässige Offline-Automation, abgesicherte Lautheitsprüfung bei begrenztem Mitschnitt und Abtastratenwechseln, behobene Nebenläufigkeit. [Release-Hinweise](docs/releases/2.3.md).
 - **2.2** – Stereo-Spuren werden kanalrichtig nachgemessen. Das Lernen endet erst, wenn auch die Lautheit stabil erfasst ist (frühestens nach 20 s Sprache). [Release-Hinweise](docs/releases/2.2.md).
 - **2.1** – Der Autopilot stellt auch den De-Esser ein: konservativ, nur aus sicher erkannten Zischlauten; unauffällige Stimmen bleiben unbearbeitet. [Release-Hinweise](docs/releases/2.1.md).

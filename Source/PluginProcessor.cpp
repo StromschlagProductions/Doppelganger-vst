@@ -3,6 +3,11 @@
 #include "ParameterText.h"
 #include <charconv>
 
+namespace {
+constexpr const char* levelerIds[] { "learnedLeveler", "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" };
+constexpr float levelerDefaults[] { 0, 3, 4, 16, 1.5f, 0.8f };
+}
+
 DoppelgangerProcessor::DoppelgangerProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -16,6 +21,7 @@ DoppelgangerProcessor::DoppelgangerProcessor()
     pMatchHi = apvts.getRawParameterValue ("matchHigh");
     pDeess = apvts.getRawParameterValue ("deess");
     pLeveler = apvts.getRawParameterValue ("leveler");
+    for (size_t i = 0; i < pLearnedLeveler.size(); ++i) pLearnedLeveler[i] = apvts.getRawParameterValue (levelerIds[i]);
     pTarget = apvts.getRawParameterValue ("target");
     pDeessOn = apvts.getRawParameterValue ("deessOn");
     pDeessFreq = apvts.getRawParameterValue ("deessFreq");
@@ -121,6 +127,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
                 { return String (v, 2); }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); })));
     }
 
+    params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "learnedLeveler", 1 }, "Gelernter Leveler", false));
+    const char* titles[] { "", "Leveler Anheben", "Leveler Absenken", "Leveler Schwelle unter Ziel", "Leveler Anheben Zeit", "Leveler Absenken Zeit" };
+    const float minimum[] { 0, 0, 0, 6, 0.5f, 0.3f };
+    const float maximum[] { 1, 10, 10, 40, 4, 3 };
+    for (int i = 1; i < 6; ++i)
+        params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { levelerIds[i], 1 }, titles[i],
+            NormalisableRange<float> (minimum[i], maximum[i], i >= 4 ? 0.1f : 0.25f), levelerDefaults[i],
+            AudioParameterFloatAttributes().withStringFromValueFunction ([i] (float value, int)
+                { return String (value, i >= 4 ? 1 : 2) + (i >= 4 ? " s" : " dB"); }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); })));
+
     return { params.begin(), params.end() };
 }
 
@@ -170,6 +186,16 @@ bool DoppelgangerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
     return in == out && (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo());
 }
 
+void DoppelgangerProcessor::fillLevelerParams (dop::EngineParams& p) const
+{
+    p.learnedLeveler = pLearnedLeveler[0]->load() > 0.5f;
+    p.levelerSettings.upDb = pLearnedLeveler[1]->load();
+    p.levelerSettings.downDb = pLearnedLeveler[2]->load();
+    p.levelerSettings.floorBelowTargetDb = pLearnedLeveler[3]->load();
+    p.levelerSettings.upSeconds = pLearnedLeveler[4]->load();
+    p.levelerSettings.downSeconds = pLearnedLeveler[5]->load();
+}
+
 void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -198,6 +224,7 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     p.calibDb = pAutopilot->load() > 0.5f ? correctionDb : 0.0f;
     p.peakGuard = pAutopilot->load() > 0.5f;
     p.leveler = pLeveler->load() * 0.01f;
+    fillLevelerParams (p);
     p.targetLufs = pTarget->load();
     p.fineOn = pFineOn->load() > 0.5f;
     for (size_t k = 0; k < (size_t) dop::kFineBands; ++k)
@@ -563,11 +590,13 @@ void DoppelgangerProcessor::applyAutopilotSettings()
     dop::GridCurve curve {};
     float pitch = 0.0f, mlo = 20.0f, mhi = 12000.0f, learnedLowcut = 80.0f;
     int reg = dop::kMittel;
+    dop::LevelerSettings learnedLeveler;
     {
         const juce::ScopedLock sl (stateLock);
         if (! autoApplyPending) return;
         autoApplyPending = false;
         if (! info.profile.valid || pAutopilot->load() <= 0.5f) return;
+        learnedLeveler = info.profile.leveler;
         curve = info.profile.curveDb;
         pitch = info.profile.pitchHz;
         reg = effectiveRegister();
@@ -588,6 +617,15 @@ void DoppelgangerProcessor::applyAutopilotSettings()
     };
     set ("lowcut", lowcut);
     set ("amount", std::round (amount * 100.0f));
+    if (learnedLeveler.valid)
+    {
+        set ("levelUp", learnedLeveler.upDb);
+        set ("levelDown", learnedLeveler.downDb);
+        set ("levelFloor", learnedLeveler.floorBelowTargetDb);
+        set ("levelUpTime", learnedLeveler.upSeconds);
+        set ("levelDownTime", learnedLeveler.downSeconds);
+    }
+    set ("learnedLeveler", learnedLeveler.valid ? 1.0f : 0.0f);
 }
 
 void DoppelgangerProcessor::applyDeesserChoice()
@@ -622,6 +660,7 @@ std::vector<float> DoppelgangerProcessor::calibrationKey() const
                            pDeess->load(), pDeessOn->load(), pDeessFreq->load(), pLeveler->load(), pTarget->load(),
                            rideOffset.load(), eqDeltaDb };
     k.insert (k.end(), lastFineSnap.begin(), lastFineSnap.end());
+    for (auto* value : pLearnedLeveler) k.push_back (value->load());
     k.push_back ((float) currentFs);   // measurements from another (or unknown legacy) rate are never certified
     return k;
 }
@@ -737,6 +776,7 @@ void DoppelgangerProcessor::updateCalibration()
         r.params.deess = pDeess->load() * 0.01f;
         r.params.deessFreqHz = pDeessFreq->load();
         r.params.leveler = pLeveler->load() * 0.01f;
+        fillLevelerParams (r.params);
         r.params.targetLufs = pTarget->load();
         r.params.rideOffsetDb = rideOffset.load();
         r.params.fineOn = pFineOn->load() > 0.5f;
@@ -868,6 +908,15 @@ void DoppelgangerProcessor::getStateInformation (juce::MemoryBlock& destData)
             pt.setProperty ("typical", info.profile.typicalOffsetDb, nullptr);
             pt.setProperty ("snr", info.profile.noiseSnrDb, nullptr);
             pt.setProperty ("clipped", info.profile.clippedSamples, nullptr);
+            if (info.profile.leveler.valid)
+            {
+                pt.setProperty ("levelerMeasured", true, nullptr);
+                pt.setProperty ("levelUp", info.profile.leveler.upDb, nullptr);
+                pt.setProperty ("levelDown", info.profile.leveler.downDb, nullptr);
+                pt.setProperty ("levelFloor", info.profile.leveler.floorBelowTargetDb, nullptr);
+                pt.setProperty ("levelUpTime", info.profile.leveler.upSeconds, nullptr);
+                pt.setProperty ("levelDownTime", info.profile.leveler.downSeconds, nullptr);
+            }
             if (info.deesser.decision != dop::autopilot::DeesserChoice::kNone)   // nur fuer den Pruefbericht
             {
                 const auto& d = info.deesser;
@@ -935,6 +984,12 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             p.typicalOffsetDb = (float) pt.getProperty ("typical", -2.5f);
             p.noiseSnrDb = (float) pt.getProperty ("snr", -1.0f);
             p.clippedSamples = (int) pt.getProperty ("clipped", 0);
+            p.leveler.valid = (bool) pt.getProperty ("levelerMeasured", false);
+            p.leveler.upDb = (float) pt.getProperty ("levelUp", 3.0f);
+            p.leveler.downDb = (float) pt.getProperty ("levelDown", 4.0f);
+            p.leveler.floorBelowTargetDb = (float) pt.getProperty ("levelFloor", 16.0f);
+            p.leveler.upSeconds = (float) pt.getProperty ("levelUpTime", 1.5f);
+            p.leveler.downSeconds = (float) pt.getProperty ("levelDownTime", 0.8f);
             p.valid = parsed && dop::isValidProfile (p);
             if (p.valid && pt.hasProperty ("deessDecision"))
             {
@@ -972,6 +1027,18 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
         }
         state.removeChild (pt, nullptr);
     }
+    const bool legacyLeveler = ! state.getChildWithProperty ("id", "learnedLeveler").isValid();
+    for (size_t i = 0; i < pLearnedLeveler.size(); ++i)
+        if (! state.getChildWithProperty ("id", levelerIds[i]).isValid())
+        {
+            juce::ValueTree parameter ("PARAM");
+            parameter.setProperty ("id", levelerIds[i], nullptr);
+            parameter.setProperty ("value", levelerDefaults[i], nullptr);
+            state.appendChild (parameter, nullptr);
+        }
+    // Preserve a rate-qualified 2.3 calibration: disabled learned controls do not alter its sound.
+    if (legacyLeveler && loadedKey.size() + pLearnedLeveler.size() == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - 1, std::begin (levelerDefaults), std::end (levelerDefaults));
     cancelLearning();
     stoppedAuto = false;
     apvts.replaceState (state);
@@ -998,7 +1065,8 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             info.deesser = loadedDeess;
         }
         storedCalibration = loadedCalib;
-        if (! sameProfile || ! info.calibration.ok)
+        if (! sameProfile || ! info.calibration.ok
+            || (loadedCalib.ok && ! calibrationKeysMatch (loadedKey, calibratedKey)))
         {
             info.calibration = loadedCalib;
             calibratedKey = loadedCalib.ok ? loadedKey : std::vector<float> {};

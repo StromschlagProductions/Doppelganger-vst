@@ -77,7 +77,7 @@ private:
             processor.finishLearning(); learned = true;
             if (! processor.getDisplayInfo().profile.valid) { fail ("Learning fixture failed"); return; }
         }
-        if (index >= 2)
+        if (index >= 3)
         {
             auto* manifest = new juce::DynamicObject();
             manifest->setProperty ("version", PLUGIN_VERSION_TEXT);
@@ -94,7 +94,7 @@ private:
             processor.getStateInformation (state);
             auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
             if (! xml) { fail ("Invalid processor state"); return; }
-            xml->setAttribute ("theme", index);
+            xml->setAttribute ("theme", index == 1 ? 1 : 0);
             xml->setAttribute ("uiW", 680); xml->setAttribute ("uiH", 566);
             juce::AudioProcessor::copyXmlToBinary (*xml, state);
             processor.setStateInformation (state.getData(), (int) state.getSize());
@@ -109,12 +109,23 @@ private:
         // output spectrum while the synthetic voice keeps playing (about 1.5 s).
         if (settle < 15)
         {
+            if (index == 2 && settle == 0)
+            {
+                auto openDetails = [] (auto&& self, juce::Component& c) -> bool
+                {
+                    if (auto* b = dynamic_cast<juce::TextButton*> (&c))
+                        if (b->getButtonText() == "LEVELER...") { b->triggerClick(); return true; }
+                    for (auto* child : c.getChildren()) if (self (self, *child)) return true;
+                    return false;
+                };
+                if (! openDetails (openDetails, *editor)) { fail ("Leveler details button missing"); return; }
+            }
             for (int b = 0; b < 10; ++b) feedBlock();
             ++settle;
             return;
         }
         auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
-        auto file = output.getChildFile (index == 0 ? "oberflaeche-dunkel.png" : "oberflaeche-hell.png");
+        auto file = output.getChildFile (index == 0 ? "oberflaeche-dunkel.png" : index == 1 ? "oberflaeche-hell.png" : "oberflaeche-leveler.png");
         file.deleteFile();
         juce::FileOutputStream stream (file);
         if (! stream.openedOk() || ! juce::PNGImageFormat().writeImageToStream (image, stream))
