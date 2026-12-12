@@ -133,7 +133,8 @@ private:
         std::unique_ptr<APVTS::SliderAttachment> attachment;
     };
     void setupKnob (Knob&, const juce::String& paramId, const juce::String& title, const juce::String& tip, double resetValue);
-    Knob amountKnob, lowcutKnob, deessKnob, deessFreqKnob, levelerKnob, targetKnob;
+    Knob amountKnob, lowcutKnob, deessKnob, levelerKnob, targetKnob;
+    std::unique_ptr<juce::Component> deesserRange;
 
     struct FineBand
     {
@@ -150,11 +151,11 @@ private:
     juce::TextButton levelerDetailsButton { "LEVELER" }, levelerBackButton;
     std::unique_ptr<juce::Component> levelerPanel;
     bool showingLevelerDetails = false;
-    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton;
+    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, deessAuditionButton, themeButton, helpButton;
     juce::String autoLine, autoTip;   // Autopilot: Pruefergebnis (eine Zeile) und ausfuehrlicher Bericht
     int autoState = 0;                // 0 neutral, 1 alles geprueft, 2 Hinweis/Warnung
     void updateAutopilotReport();
-    std::unique_ptr<APVTS::ButtonAttachment> deessOnAtt, deessListenAtt;
+    std::unique_ptr<APVTS::ButtonAttachment> deessOnAtt, deessListenAtt, deessAuditionAtt;
     juce::ComboBox registerBox;
     std::unique_ptr<APVTS::ComboBoxAttachment> registerAtt;
     HelpPanel helpScroll;

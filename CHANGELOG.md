@@ -5,8 +5,10 @@
 - LERNEN richtet Klang und Pegel gemeinsam ein, ohne zusätzlichen Auto-Schalter. Die Klangkorrektur heißt KLANGMATCH; ihr Prozentwert betrifft nur den Klang.
 - LEVELER zeigt die Stärke als Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln, nicht die gelernte Grundkorrektur.
 - Die Leveler-Details ersetzen vorübergehend die fünf unteren EQ-Bänder; ZURÜCK stellt deren Regler wieder dar, ohne ihre Wirkung zu ändern. Kein überlagerndes Fenster.
-- Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; erst ausdrückliches LERNEN aktiviert die gemeinsame Einrichtung. Der DSP ist unverändert.
+- Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; erst ausdrückliches LERNEN aktiviert die gemeinsame Einrichtung. Die Verarbeitung des Levelers bleibt unverändert.
 - NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS; die zusätzliche Abstandszahl entfällt. Alte Projektwerte und Automationen bleiben erhalten.
+- De-Esser: feinere Dosierung bis 14 dB ohne Mindestsprung, moderate automatische Wahl mit Prozent-Verfeinerung und Stärke 0 bei unsicherer Erkennung.
+- Einstellbarer Erkennungsbereich mit Live-Spektrum und Spitzen-Nachlauf; VORHÖREN und LISTEN getrennt. Alte De-Esser-Zustände bleiben bis zum erneuten Lernen unverändert.
 - Lernknöpfe, Hilfe, Tooltips und Dokumentation sind entsprechend überarbeitet. GUI-Regressionen prüfen die unveränderten Projektwerte und die Zuordnung der Regler.
 
 [Release-Hinweise](docs/releases/2.6.md)

@@ -26,6 +26,9 @@ DoppelgangerProcessor::DoppelgangerProcessor()
     pDeessOn = apvts.getRawParameterValue ("deessOn");
     pDeessFreq = apvts.getRawParameterValue ("deessFreq");
     pDeessListen = apvts.getRawParameterValue ("deessListen");
+    pDeessHigh = apvts.getRawParameterValue ("deessHigh");
+    pDeessAudition = apvts.getRawParameterValue ("deessAudition");
+    pDeessNatural = apvts.getRawParameterValue ("deessNatural");
     pFineOn = apvts.getRawParameterValue ("fineOn");
     for (int k = 0; k < dop::kFineBands; ++k)
     {
@@ -137,6 +140,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
             AudioParameterFloatAttributes().withStringFromValueFunction ([i] (float value, int)
                 { return String (value, i >= 4 ? 1 : 2) + (i >= 4 ? " s" : " dB"); }).withValueFromStringFunction ([] (const String& t) { return stromtext::number (t); })));
 
+    // Appended only: existing host indices and saved automation remain stable.
+    NormalisableRange<float> deessHighRange (3500.0f, 20000.0f, 10.0f);
+    deessHighRange.setSkewForCentre (12000.0f);
+    params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "deessHigh", 1 }, "De-Esser obere Grenze", deessHighRange, 12000.0f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+            { return String (v / 1000.0f, 1) + " kHz"; }).withValueFromStringFunction (stromtext::frequency)));
+    params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessAudition", 1 }, "De-Esser Bereich vorhoeren", false));
+    params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessNatural", 1 }, "Natuerlicher De-Esser", true));
+
     return { params.begin(), params.end() };
 }
 
@@ -219,6 +231,9 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     p.deessOn = pDeessOn->load() > 0.5f;
     p.deessFreqHz = pDeessFreq->load();
     p.deessListen = pDeessListen->load() > 0.5f;
+    p.deessHighHz = pDeessHigh->load();
+    p.deessAudition = pDeessAudition->load() > 0.5f;
+    p.deessNatural = pDeessNatural->load() > 0.5f;
     p.takeLufs = takeLufs.load();
     p.rideOffsetDb = rideOffset.load();
     p.calibDb = pAutopilot->load() > 0.5f ? correctionDb : 0.0f;
@@ -288,7 +303,9 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 audioLiveFrame.inputRight[(size_t) (liveFill + i)] = ptrs[1] ? ptrs[1][i] : ptrs[0][i];
             }
         engine.process (ptrs, numCh, m, learnNow ? audioLearnBlock.samples.data() : nullptr,
-                        learnNow ? audioLearnBlock.loudnessPower.data() : nullptr);
+                        learnNow ? audioLearnBlock.loudnessPower.data() : nullptr,
+                        capture ? audioLiveFrame.deesser.data() + liveFill : nullptr,
+                        capture ? audioLiveFrame.deesserRight.data() + liveFill : nullptr);
         if (capture)
         {
             for (int i = 0; i < m; ++i)
@@ -326,7 +343,7 @@ void DoppelgangerProcessor::setLiveSpectrumEnabled (bool enabled)
     if (((generation & 1u) != 0) != enabled) liveGeneration.fetch_add (1);
 }
 
-bool DoppelgangerProcessor::getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurve& outDb)
+bool DoppelgangerProcessor::getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurve& outDb, dop::GridCurve* deesserDb)
 {
     const auto generation = liveGeneration.load();
     bool fresh = false;
@@ -334,7 +351,7 @@ bool DoppelgangerProcessor::getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurv
     for (int i = 0; i < 3 && liveQueue.pop (readFrame); ++i)
         if ((generation & 1u) != 0 && readFrame.generation == generation)
         { displayFrame = readFrame; fresh = true; }
-    return fresh && liveSpectrum.analyse (displayFrame, inDb, outDb);
+    return fresh && liveSpectrum.analyse (displayFrame, inDb, outDb, deesserDb);
 }
 
 //==============================================================================
@@ -615,6 +632,7 @@ void DoppelgangerProcessor::applyAutopilotSettings()
             prm->endChangeGesture();
         }
     };
+    set ("deessNatural", 1.0f);
     set ("lowcut", lowcut);
     set ("amount", std::round (amount * 100.0f));
     if (learnedLeveler.valid)
@@ -638,7 +656,8 @@ void DoppelgangerProcessor::applyDeesserChoice()
         if (! info.profile.valid || pAutopilot->load() <= 0.5f) return;
         c = info.deesser;
     }
-    if (c.decision != dop::autopilot::DeesserChoice::kApplied && c.decision != dop::autopilot::DeesserChoice::kNotNeeded) return;
+    const bool safeBypass = c.decision == dop::autopilot::DeesserChoice::kInsufficient && pDeessNatural->load() > .5f;
+    if (c.decision != dop::autopilot::DeesserChoice::kApplied && c.decision != dop::autopilot::DeesserChoice::kNotNeeded && ! safeBypass) return;
     auto set = [this] (const char* id, float value)
     {
         if (auto* prm = apvts.getParameter (id))
@@ -649,7 +668,7 @@ void DoppelgangerProcessor::applyDeesserChoice()
         }
     };
     set ("deessOn", 1.0f);
-    set ("deess", std::round (c.amount * 100.0f));   // nicht noetig: 0 % = Stimme unbearbeitet
+    set ("deess", safeBypass ? 0.0f : std::round (c.amount * 100.0f));   // nicht noetig: 0 % = Stimme unbearbeitet
     if (c.decision == dop::autopilot::DeesserChoice::kApplied) set ("deessFreq", c.freqHz);
 }
 
@@ -661,6 +680,8 @@ std::vector<float> DoppelgangerProcessor::calibrationKey() const
                            rideOffset.load(), eqDeltaDb };
     k.insert (k.end(), lastFineSnap.begin(), lastFineSnap.end());
     for (auto* value : pLearnedLeveler) k.push_back (value->load());
+    k.push_back (pDeessHigh->load());
+    k.push_back (pDeessNatural->load());
     k.push_back ((float) currentFs);   // measurements from another (or unknown legacy) rate are never certified
     return k;
 }
@@ -742,6 +763,9 @@ void DoppelgangerProcessor::updateCalibration()
         deessAnalysisRunning = true;
         CalibrationWorker::Request r;
         r.deesser = true;
+        r.params.deessNatural = pDeessNatural->load() > 0.5f;
+        r.params.deessHighHz = pDeessHigh->load();
+        r.params.deessFreqHz = pDeessFreq->load();
         r.audio = calibAudio;
         r.fs = currentFs;
         r.params.lowcutHz = dop::finiteClamp (pLowcut->load(), 20, 200, 80);
@@ -775,6 +799,8 @@ void DoppelgangerProcessor::updateCalibration()
         r.params.deessOn = pDeessOn->load() > 0.5f;
         r.params.deess = pDeess->load() * 0.01f;
         r.params.deessFreqHz = pDeessFreq->load();
+        r.params.deessHighHz = pDeessHigh->load();
+        r.params.deessNatural = pDeessNatural->load() > 0.5f;
         r.params.leveler = pLeveler->load() * 0.01f;
         fillLevelerParams (r.params);
         r.params.targetLufs = pTarget->load();
@@ -1028,6 +1054,17 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
         state.removeChild (pt, nullptr);
     }
     const bool legacyLeveler = ! state.getChildWithProperty ("id", "learnedLeveler").isValid();
+    const bool legacyDeesser = ! state.getChildWithProperty ("id", "deessNatural").isValid();
+    const char* deesserIds[] { "deessHigh", "deessAudition", "deessNatural" };
+    const float deesserDefaults[] { 12000.0f, 0.0f, 0.0f };
+    for (int i = 0; i < 3; ++i)
+        if (! state.getChildWithProperty ("id", deesserIds[i]).isValid())
+        {
+            juce::ValueTree parameter ("PARAM");
+            parameter.setProperty ("id", deesserIds[i], nullptr);
+            parameter.setProperty ("value", deesserDefaults[i], nullptr);
+            state.appendChild (parameter, nullptr);
+        }
     for (size_t i = 0; i < pLearnedLeveler.size(); ++i)
         if (! state.getChildWithProperty ("id", levelerIds[i]).isValid())
         {
@@ -1037,8 +1074,10 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             state.appendChild (parameter, nullptr);
         }
     // Preserve a rate-qualified 2.3 calibration: disabled learned controls do not alter its sound.
-    if (legacyLeveler && loadedKey.size() + pLearnedLeveler.size() == calibrationKey().size())
-        loadedKey.insert (loadedKey.end() - 1, std::begin (levelerDefaults), std::end (levelerDefaults));
+    if (legacyLeveler && loadedKey.size() + pLearnedLeveler.size() + (legacyDeesser ? 2 : 0) == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - (legacyDeesser ? 1 : 3), std::begin (levelerDefaults), std::end (levelerDefaults));
+    if (legacyDeesser && loadedKey.size() + 2 == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - 1, { 12000.0f, 0.0f });
     cancelLearning();
     stoppedAuto = false;
     apvts.replaceState (state);

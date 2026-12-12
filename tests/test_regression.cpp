@@ -837,4 +837,20 @@ int main() {
         dop::GridCurve ai,ao,bi,bo;CHECK(a.analyse(same,ai,ao));CHECK(b.analyse(opposite,bi,bo));
         for(size_t i=0;i<ai.size();++i)CHECK(std::abs(ai[i]-bi[i])<1e-5f && std::abs(ao[i]-bo[i])<1e-5f);
     }
+ {
+        dop::LiveSpectrum a, b; dop::LiveFrame same, opposite;
+        same.channels = opposite.channels = 2;
+        for (int i = 0; i < dop::kLiveFft; ++i)
+        {
+            const float body = (float) (.1 * std::sin (2 * dop::kPi * 120 * i / 48000));
+            const float detector = (float) (.1 * std::sin (2 * dop::kPi * 6500 * i / 48000));
+            same.input[i] = same.inputRight[i] = opposite.input[i] = body; opposite.inputRight[i] = -body;
+            same.deesser[i] = same.deesserRight[i] = opposite.deesser[i] = detector; opposite.deesserRight[i] = -detector;
+        }
+        dop::GridCurve ai, ao, ad, bi, bo, bd;
+        CHECK (a.analyse (same, ai, ao, &ad)); CHECK (b.analyse (opposite, bi, bo, &bd));
+        const size_t peak = (size_t) (std::max_element (ad.begin(), ad.end()) - ad.begin());
+        CHECK (dop::kRefGridHz[peak] > 5500 && dop::kRefGridHz[peak] < 7500);
+        for (size_t i = 0; i < ad.size(); ++i) CHECK (std::abs (ad[i] - bd[i]) < 1e-4f);
+    }
  spectrumTests(); engineTests(); transitionTests(); learningTests(); fineTests(); deesserSelectivity(); integratedLoudnessTests(); channelLoudnessTests(); fineRateAndAutomationTests(); removedListenTests(); autopilotTests(); deesserAutopilotTests(); std::puts ("DSP, FFT and learning regressions passed"); }

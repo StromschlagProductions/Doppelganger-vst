@@ -84,15 +84,13 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
     note ("Im Bild: grau die Referenz (das Ziel), blau der Eingang (die gelernte Klangform der Spur), orange die Korrektur (±12 dB über die Bildhöhe, die Mitte ist 0 dB). Grün läuft der Ausgang live mit: das, was tatsächlich herauskommt. Oben rechts zeigt EQ, ob die Feinabstimmung eingeschaltet ist; dann ist ihr Verlauf die helle Linie mit den Punkten 1 bis 5. Abgedunkelt ist der Bereich außerhalb der Begrenzer. Je näher der Ausgang an der grauen Referenz liegt, desto besser passt die Spur.");
 
     head ("DE-ESSER");
-    body ("AN / AUS schaltet den De-Esser gezielt ab, zum Vergleich. Stärke: wie weit Zischlaute abgesenkt werden, bei 25 % etwa 3 bis 4 dB, "
-          "bei 100 % etwa 6 bis 10 dB. Frequenz: ab hier sucht und bearbeitet der De-Esser die S-Laute (Standard 5,5 kHz). "
-          "Tiefer bei dumpfen oder männlichen Stimmen, höher bei hellen.");
-    body ("Erkannt wird ein Zischlaut daran, dass oberhalb der Frequenz mehr Energie liegt als im tiefen Stimmbereich darunter. Bei Vokalen ist es umgekehrt, "
-          "deshalb greift der De-Esser nur bei S, Z, Sch, F und scharfen T zu und lässt helle Vokale in Ruhe.");
+    body ("AN / AUS schaltet den De-Esser gezielt ab, zum Vergleich. Stärke: wie weit Zischlaute abgesenkt werden. Die neue Dosierung reicht ohne Mindestsprung von 0 bis maximal 14 dB. BEREICH begrenzt die Erkennung unten und oben; die Absenkung wirkt als dynamischer Höhen-Shelf. Die Grenzwerte lassen sich mit den Griffen ziehen oder per Doppelklick auf die Zahlen eingeben. Standard 5,5 bis 12 kHz.");
+    body ("Die Erkennung vergleicht die Energie im gewählten Höhenbereich mit dem tiefen Stimmbereich und der gesamten Signalenergie. Das hilft, Zischlaute zu finden, kann aber auch helle Stimmanteile erfassen. LISTEN hilft beim Prüfen; bei hörbaren Vokalen die Stärke verringern oder den Bereich ändern.");
+    body ("Im Bereichsregler läuft ein oranges Spektrum vor der Absenkung mit. Helle Ausschläge zeigen starke Höhen, die Spitzen laufen kurz nach. Die Skala gehört zu denselben Frequenzen wie die beiden Griffe. So lässt sich der auffällige Bereich suchen; eine Spitze allein beweist noch keinen Zischlaut.");
     body ("Rechts daneben zeigt die Anzeige, was der De-Esser gerade tut: der Balken hängt von oben herunter, so tief wie die aktuelle Absenkung (0 bis 12 dB), "
-          "der Strich markiert die letzte Spitze. Daneben läuft ein Verlauf der letzten Sekunden: jeder Ausschlag ist ein erkannter S-Laut, der gedämpft wurde. "
-          "Bleibt die Anzeige leer, erkennt er keine S-Laute, dann ist die Stärke zu niedrig oder die Frequenz passt nicht.");
-    body ("Listen: spielt nur die tatsächlich entfernten Anteile ab (Differenz vor/nach der De-Esser-Absenkung). So hörst du, welche S-Laute und Stimmanteile abgezogen werden. Ohne Absenkung hörst du nichts. Danach wieder ausschalten.");
+          "der Strich markiert die letzte Spitze. Daneben läuft ein Verlauf der letzten Sekunden: jeder Ausschlag zeigt einen Eingriff des De-Essers. "
+          "Bleibt die Anzeige leer, senkt er gerade nichts ab. Das kann bei unauffälligem Material richtig sein.");
+    body ("VORHÖREN spielt den gewählten Erkennungsbereich vor der Absenkung ab. LISTEN spielt nur die tatsächlich entfernten Anteile ab (Differenz vor/nach der De-Esser-Absenkung). So hörst du, welche S-Laute und Stimmanteile abgezogen werden. Ohne Absenkung hörst du nichts. Danach wieder ausschalten.");
     note ("Klingen die S-Laute eines Takes ohnehin schwach oder lispelnd, den De-Esser ausschalten.");
 
     head ("EQ (FEINABSTIMMUNG)");
@@ -463,6 +461,137 @@ void FineNodes::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
     repaint();
 }
 
+// UI-only spectrum and decaying peak hold behind the two range handles.
+class DeesserRangeSlider final : public juce::Slider
+{
+public:
+    void updateSpectrum (const dop::GridCurve* curve)
+    {
+        if (curve != nullptr) hasData = true;
+        for (size_t i = 0; i < current.size(); ++i)
+        {
+            const float wanted = curve != nullptr ? juce::jlimit (0.0f, 1.0f, ((*curve)[i] + 95.0f) / 55.0f) : 0;
+            current[i] += (wanted > current[i] ? .65f : .25f) * (wanted - current[i]);
+            peak[i] = std::max (current[i], peak[i] - .04f);
+        }
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        if (hasData)
+        {
+            const auto colour = findColour (juce::Slider::thumbColourId);
+            for (size_t i = 1; i < current.size(); ++i)
+            {
+                const float f = dop::kRefGridHz[i];
+                if (f < getMinimum() || f > getMaximum()) continue;
+                const float previousHz = std::max ((float) getMinimum(), dop::kRefGridHz[i - 1]);
+                const float x = getPositionOfValue (previousHz), right = getPositionOfValue (f);
+                const bool selected = f >= getMinValue() && previousHz <= getMaxValue();
+                const float opacity = selected ? .18f + .5f * current[i] : .08f + .2f * current[i];
+                const float bottom = (float) getHeight() - 3;
+                g.setColour (colour.withAlpha (opacity));
+                g.fillRect (x, bottom - current[i] * (bottom - 2), std::max (1.0f, right - x), current[i] * (bottom - 2));
+                g.setColour (colour.withAlpha (selected ? .8f : .35f));
+                g.drawHorizontalLine (juce::roundToInt (bottom - peak[i] * (bottom - 2)), x, right);
+            }
+        }
+        juce::Slider::paint (g);
+    }
+private:
+    dop::GridCurve current {}, peak {};
+    bool hasData = false;
+};
+
+// Two independent host parameters, presented as a single detector range.
+class DeesserRange final : public juce::Component, private juce::Slider::Listener
+{
+public:
+    explicit DeesserRange (juce::AudioProcessorValueTreeState& state)
+        : low (*state.getParameter ("deessFreq")), high (*state.getParameter ("deessHigh")),
+          lowAttachment (low, [this] (float) { refresh(); }, state.undoManager),
+          highAttachment (high, [this] (float) { refresh(); }, state.undoManager)
+    {
+        setName ("deesserRange");
+        title.setText ("BEREICH", juce::dontSendNotification);
+        title.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        title.setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (title);
+        range.setName ("deesserRangeSlider");
+        range.setSliderStyle (juce::Slider::TwoValueHorizontal);
+        range.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        range.setRange (3000, 20000, 10);
+        range.setSkewFactorFromMidPoint (8000);
+        range.setTooltip (u8 ("Unterer und oberer Rand des Erkennungsbereichs. VORHÖREN spielt diesen Bereich vor der Absenkung ab; LISTEN die tatsächlich entfernten Anteile."));
+        addAndMakeVisible (range);
+        for (auto* label : { &lowText, &highText })
+        {
+            label->setEditable (false, true, false);
+            label->setFont (juce::FontOptions (11.5f));
+            label->setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (*label);
+        }
+        lowText.setName ("deesserRangeLow"); highText.setName ("deesserRangeHigh");
+        lowText.setTooltip (u8 ("Untere Grenze. Eingabe in Hz oder kHz, auch mit Dezimalkomma."));
+        highText.setTooltip (u8 ("Obere Grenze. Eingabe in Hz oder kHz, auch mit Dezimalkomma."));
+        lowText.onTextChange = [this]
+        {
+            const float lo = std::clamp (stromtext::frequency (lowText.getText()), 3000.0f, 10000.0f);
+            lowAttachment.setValueAsCompleteGesture (lo);
+            if (value (high) < lo + 500) highAttachment.setValueAsCompleteGesture (lo + 500);
+            refresh();
+        };
+        highText.onTextChange = [this]
+        {
+            const float hi = std::clamp (stromtext::frequency (highText.getText()), 3500.0f, 20000.0f);
+            if (value (low) > hi - 500) lowAttachment.setValueAsCompleteGesture (hi - 500);
+            highAttachment.setValueAsCompleteGesture (hi);
+            refresh();
+        };
+        lowAttachment.sendInitialUpdate(); highAttachment.sendInitialUpdate();
+        range.addListener (this);
+    }
+    ~DeesserRange() override { lowText.onTextChange = nullptr; highText.onTextChange = nullptr; range.removeListener (this); }
+    void resized() override
+    {
+        title.setBounds (0, 0, getWidth(), 16);
+        range.setBounds (0, 17, getWidth(), 27);
+        lowText.setBounds (0, 46, getWidth() / 2, 20);
+        highText.setBounds (getWidth() / 2, 46, getWidth() - getWidth() / 2, 20);
+    }
+    void setTitleColour (juce::Colour colour) { title.setColour (juce::Label::textColourId, colour); }
+    void updateSpectrum (const dop::GridCurve* curve) { range.updateSpectrum (curve); }
+private:
+    static float value (juce::RangedAudioParameter& parameter) { return parameter.convertFrom0to1 (parameter.getValue()); }
+    void refresh()
+    {
+        const juce::ScopedValueSetter<bool> guard (ignoreCallbacks, true);
+        const float lo = value (low), hi = std::clamp (value (high), lo + 500.0f, 20000.0f);
+        range.setMinAndMaxValues (lo, hi, juce::dontSendNotification);
+        lowText.setText (juce::String (lo / 1000, 1) + " kHz", juce::dontSendNotification);
+        highText.setText (juce::String (hi / 1000, 1) + " kHz", juce::dontSendNotification);
+    }
+    void sliderValueChanged (juce::Slider*) override
+    {
+        if (ignoreCallbacks) return;
+        float lo = std::clamp ((float) range.getMinValue(), 3000.0f, 10000.0f);
+        float hi = std::clamp ((float) range.getMaxValue(), 3500.0f, 20000.0f);
+        if (range.getThumbBeingDragged() == 2) lo = std::min (lo, hi - 500);
+        else hi = std::max (hi, lo + 500);
+        lowAttachment.setValueAsPartOfGesture (lo);
+        highAttachment.setValueAsPartOfGesture (hi);
+        refresh();
+    }
+    void sliderDragStarted (juce::Slider*) override { lowAttachment.beginGesture(); highAttachment.beginGesture(); }
+    void sliderDragEnded (juce::Slider*) override { lowAttachment.endGesture(); highAttachment.endGesture(); }
+    juce::Label title, lowText, highText;
+    DeesserRangeSlider range;
+    juce::RangedAudioParameter& low;
+    juce::RangedAudioParameter& high;
+    bool ignoreCallbacks = false;
+    juce::ParameterAttachment lowAttachment, highAttachment;
+};
+
 // The host keeps the original distance parameter for saved projects and automation.
 // The editor exposes its corresponding absolute LUFS threshold, increasing to the right.
 class LevelerThresholdAttachment final : private juce::Slider::Listener
@@ -631,10 +760,10 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     setupKnob (amountKnob, "amount", u8 ("KLANGMATCH"),
                u8 ("Dieser Prozentwert bestimmt nur die Stärke der EQ-Klangkorrektur. Die Ziellautheit und der Leveler haben eigene Regler. Beim Lernen wird die Stärke aus dem Abstand zur Referenz vorgeschlagen (45–85 %). Doppelklick: 60 %"), 60.0);
     setupKnob (lowcutKnob, "lowcut", u8 ("LOWCUT"), u8 ("Hochpass 24 dB/Oktave, ganz links aus. Beim Lernen nach der Tonhöhe gesetzt (80–110 Hz). Doppelklick: 80 Hz"), 80.0);
-    setupKnob (deessKnob, "deess", u8 ("STÄRKE"), u8 ("Wie weit Zischlaute abgesenkt werden: 25 % ≈ 3 dB, 100 % ≈ 10 dB. "
+    setupKnob (deessKnob, "deess", u8 ("STÄRKE"), u8 ("Wie weit Zischlaute abgesenkt werden. Die neue Dosierung reicht stufenlos von 0 bis maximal 14 dB. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Dosierung. "
                                                      "Beim Lernen aus den erkannten S-Lauten gesetzt (0 % = unauffällig, unbearbeitet). Doppelklick: 25 %"), 25.0);
-    setupKnob (deessFreqKnob, "deessFreq", u8 ("FREQUENZ"),
-               u8 ("Ab hier sucht und bearbeitet der De-Esser die S-Laute. Mit „Listen“ abhören. Doppelklick: 5,5 kHz"), 5500.0);
+    deesserRange = std::make_unique<DeesserRange> (proc.apvts);
+    content.addAndMakeVisible (*deesserRange);
     setupKnob (levelerKnob, "leveler", u8 ("LEVELER"),
                u8 ("Stärke des laufenden Lautstärkeausgleichs: Aus, Sanft, Normal oder Stark. Die feste Grundkorrektur bleibt auch bei Aus erhalten. Doppelklick: Normal."), 50.0);
     amountKnob.slider.setName ("toneMatch");
@@ -665,14 +794,31 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     setupKnob (targetKnob, "target", u8 ("ZIEL"), u8 ("Ziel für die integrierte Lautheit des Lernmitschnitts. Andere Abschnitte können abweichen. Doppelklick: −23 LUFS"), -23.0);
 
     deessOnButton.setClickingTogglesState (true);
+    deessOnButton.setName ("deesserEnabled");
     deessOnButton.setTooltip (u8 ("De-Esser an- und ausschalten, zum Vergleich"));
     deessOnAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "deessOn", deessOnButton);
     deessListenButton.setButtonText ("LISTEN");
+    deessListenButton.setName ("deesserRemoved");
     deessListenButton.setClickingTogglesState (true);
     deessListenButton.setTooltip (u8 ("Nur die tatsächlich entfernten Anteile hören. Ohne Absenkung bleibt es still. Für den normalen Klang LISTEN ausschalten."));
     deessListenAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "deessListen", deessListenButton);
     content.addAndMakeVisible (deessOnButton);
     content.addAndMakeVisible (deessListenButton);
+    deessAuditionButton.setButtonText (u8 ("VORHÖREN"));
+    deessAuditionButton.setName ("deesserAudition");
+    deessAuditionButton.setClickingTogglesState (true);
+    deessAuditionButton.setTooltip (u8 ("Erkennungsbereich vor der Absenkung hören. Die Grenzen bestimmen nur die Erkennung; die Absenkung wirkt als dynamischer Höhen-Shelf."));
+    deessAuditionAtt = std::make_unique<APVTS::ButtonAttachment> (proc.apvts, "deessAudition", deessAuditionButton);
+    auto stopMonitor = [this] (const char* id)
+    {
+        if (auto* parameter = proc.apvts.getParameter (id))
+        {
+            parameter->beginChangeGesture(); parameter->setValueNotifyingHost (0); parameter->endChangeGesture();
+        }
+    };
+    deessAuditionButton.onClick = [this, stopMonitor] { if (deessAuditionButton.getToggleState()) stopMonitor ("deessListen"); };
+    deessListenButton.onClick = [this, stopMonitor] { if (deessListenButton.getToggleState()) stopMonitor ("deessAudition"); };
+    content.addAndMakeVisible (deessAuditionButton);
 
     fineOnButton.setName ("fineEqToggle");
     fineOnButton.setClickingTogglesState (true);
@@ -796,7 +942,7 @@ void DoppelgangerEditor::updateLearnButton()
     learnButton.setToggleState (learning, juce::dontSendNotification);
     forgetButton.setEnabled (shown.profile.valid || learning);
     deessOnButton.setButtonText (deessOnButton.getToggleState() ? "AN" : "AUS");
-    deessListenButton.setButtonText (deessListenButton.getToggleState() ? "DIFF" : "LISTEN");
+    deessListenButton.setButtonText ("LISTEN");
     fineOnButton.setButtonText (fineOnButton.getToggleState() ? "AN" : "AUS");
 }
 
@@ -853,7 +999,8 @@ void DoppelgangerEditor::updateAutopilotReport()
             tip.add (u8 ("De-Esser: S-Laute unauffällig (") + db1 (d.sharpnessBeforeDb) + u8 (" dB gegenüber den Vokalen, ") + n
                      + u8 ("), Stärke 0 %: die Stimme bleibt unbearbeitet."));
         else if (d.decision == DC::kInsufficient)
-            tip.add (u8 ("De-Esser: Einstellung unverändert, ")
+            tip.add ((proc.apvts.getRawParameterValue ("deessNatural")->load() > .5f
+                      ? u8 ("De-Esser: keine sichere automatische Einstellung, Stärke 0; ") : u8 ("De-Esser: Einstellung unverändert, "))
                      + (d.reason == DC::kNoVoicedSpeech ? u8 ("kein klarer Stimmklang (Flüstern oder Rauschen).")
                         : d.reason == DC::kTooMuchNoise ? u8 ("zu viel zischähnliches Geräusch für eine sichere Erkennung.")
                         : d.reason == DC::kVowelsAffected ? u8 ("jede Absenkung würde auch Vokale treffen.")
@@ -943,8 +1090,9 @@ void DoppelgangerEditor::timerCallback()
     }
 
     // Live-Spektrum: schnell hoch, etwas traeger runter; in Pausen langsam ausblenden
-    dop::GridCurve li {}, lo {};
-    const bool fresh = proc.getLiveSpectrum (li, lo);
+    dop::GridCurve li {}, lo {}, deessSpectrum {};
+    const bool fresh = proc.getLiveSpectrum (li, lo, &deessSpectrum);
+    if (deesserRange) static_cast<DeesserRange*> (deesserRange.get())->updateSpectrum (fresh ? &deessSpectrum : nullptr);
     if (fresh)
     {
         const float a = liveHasData ? 0.35f : 1.0f;
@@ -987,7 +1135,7 @@ void DoppelgangerEditor::applyTheme()
     look.setColour (juce::ComboBox::outlineColourId, theme.line);
     look.setColour (juce::ComboBox::arrowColourId, theme.dim);
     look.setColour (juce::Label::textColourId, theme.text);
-    for (auto* k : { &amountKnob, &lowcutKnob, &deessKnob, &deessFreqKnob, &levelerKnob, &targetKnob })
+    for (auto* k : { &amountKnob, &lowcutKnob, &deessKnob, &levelerKnob, &targetKnob })
         k->label.setColour (juce::Label::textColourId, theme.dim);
     for (auto& b : fineBands)
         b.name.setColour (juce::Label::textColourId, theme.dim);
@@ -1004,6 +1152,7 @@ void DoppelgangerEditor::applyTheme()
     look.setColour (juce::TooltipWindow::textColourId, theme.text);
     look.setColour (juce::TooltipWindow::outlineColourId, theme.line);
 
+    if (deesserRange) static_cast<DeesserRange*> (deesserRange.get())->setTitleColour (theme.dim);
     if (levelerPanel) static_cast<LevelerPanel*> (levelerPanel.get())->setColours (theme.panel, theme.text);
     themeButton.setButtonText (theme.dark ? "Look: Dunkel" : "Look: Hell");
     helpText.setAttributed (buildHelp (theme.text, theme.accent, theme.dim));
@@ -1302,9 +1451,10 @@ void DoppelgangerEditor::resized()
     place (amountKnob, 14, 330);
     place (lowcutKnob, 94, 330);
     place (deessKnob, 198, 330);
-    place (deessFreqKnob, 278, 330);
-    deessOnButton.setBounds (358, 340, 60, 28);
-    deessListenButton.setBounds (358, 378, 60, 28);
+    if (deesserRange) deesserRange->setBounds (286, 330, 124, 72);
+    deessOnButton.setBounds (354, 314, 62, 18);
+    deessAuditionButton.setBounds (286, 408, 124, 22);
+    deessListenButton.setBounds (280, 314, 68, 18);
     place (levelerKnob, 500, 330);
     levelerDetailsButton.setBounds (500, 330, 80, 16);
 

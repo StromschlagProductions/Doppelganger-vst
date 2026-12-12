@@ -44,6 +44,7 @@ constexpr int kLiveFft = 4096;
 struct LiveFrame
 {
     std::array<float, kLiveFft> input {}, output {}, inputRight {}, outputRight {};
+    std::array<float, kLiveFft> deesser {}, deesserRight {}; // after EQ, before attenuation
     int channels = 1;
     double sampleRate = 48000.0;
     uint64_t generation = 0;

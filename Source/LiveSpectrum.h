@@ -8,7 +8,7 @@ namespace dop
 class LiveSpectrum
 {
 public:
-    bool analyse (const LiveFrame& frame, GridCurve& inDb, GridCurve& outDb)
+    bool analyse (const LiveFrame& frame, GridCurve& inDb, GridCurve& outDb, GridCurve* deesserDb = nullptr)
     {
         if (! std::isfinite (frame.sampleRate) || frame.sampleRate <= 0.0) return false;
         double energy = 0;
@@ -19,6 +19,7 @@ public:
         if (fs != frame.sampleRate) prepare (frame.sampleRate);
         transform (frame.input, frame.channels == 2 ? &frame.inputRight : nullptr, frame.end, inDb);
         transform (frame.output, frame.channels == 2 ? &frame.outputRight : nullptr, frame.end, outDb);
+        if (deesserDb != nullptr) transform (frame.deesser, frame.channels == 2 ? &frame.deesserRight : nullptr, frame.end, *deesserDb, false);
         return true;
     }
 private:
@@ -54,7 +55,7 @@ private:
             if (sum > 0) for (auto& w : t.weights) w = (float) (w / sum);
         }
     }
-    void transform (const std::array<float, kLiveFft>& samples, const std::array<float, kLiveFft>* right, int end, GridCurve& out)
+    void transform (const std::array<float, kLiveFft>& samples, const std::array<float, kLiveFft>* right, int end, GridCurve& out, bool normalise = true)
     {
         for (int i = 0; i < kLiveFft; ++i)
             work[(size_t) i] = (double) samples[(size_t) ((end + i) & (kLiveFft - 1))] * window[(size_t) i];
@@ -78,6 +79,13 @@ private:
             out[(size_t) g] = (float) (10.0 * std::log10 (sum + 1e-20));
             if (! t.weights.empty() && kRefGridHz[g] >= 100 && kRefGridHz[g] <= 8000)
             { mean += out[(size_t) g]; ++count; }
+        }
+        if (! normalise)
+        {
+            const float scaleDb = (float) (10.0 * std::log10 (0.25 * kLiveFft * kLiveFft));
+            for (size_t g = 0; g < out.size(); ++g)
+                out[g] = taps[g].weights.empty() ? -180.0f : out[g] - scaleDb;
+            return;
         }
         mean /= std::max (1, count);
         for (size_t g = 0; g < out.size(); ++g)
