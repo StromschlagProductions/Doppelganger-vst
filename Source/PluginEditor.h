@@ -146,8 +146,8 @@ private:
     FineNodes fineNodes { proc.apvts };
     IntegratedLoudness intLoudness;
 
-    juce::TextButton levelerDetailsButton { "LEVELER..." };
-    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton, autoButton { "AUTO" };
+    juce::TextButton levelerDetailsButton { "PEGELAUSGL." };
+    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton, autoButton { "AUTO EINRICHTEN" };
     std::unique_ptr<APVTS::ButtonAttachment> autoAtt;
     juce::String autoLine, autoTip;   // Autopilot: Pruefergebnis (eine Zeile) und ausfuehrlicher Bericht
     int autoState = 0;                // 0 neutral, 1 alles geprueft, 2 Hinweis/Warnung

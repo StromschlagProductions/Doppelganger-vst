@@ -1,6 +1,8 @@
 # DOPPELGANGER – Audio Drama Voice Matcher
 
-Version **2.5** · [Änderungen und Hinweise](docs/releases/2.5.md)
+In Entwicklung: **2.6** · [Änderungen und Hinweise](docs/releases/2.6.md)
+
+Veröffentlicht: **2.5** · [Release-Hinweise](docs/releases/2.5.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dunkel.png">
@@ -44,12 +46,12 @@ Tonhöhe wählt es die passende Vorlage.
 **Das Angleichen.** Aus dem Unterschied zwischen gelernter Stimme und Vorlage berechnet das Plugin eine
 Korrekturkurve und baut daraus einen EQ mit 26 Bändern. Die Kurve ist bewusst geglättet: Angeglichen wird die
 Färbung von Mikrofon und Raum, nicht die Stimme selbst. Ein Bass bleibt ein Bass, eine helle Stimme bleibt hell, sie
-klingen nur, als stünden sie vor demselben Mikrofon. Wie weit das geht, bestimmt der Regler **Angleichung**. Welcher
+klingen nur, als stünden sie vor demselben Mikrofon. Wie weit das geht, bestimmt der Regler **Klangmatch**. Welcher
 Frequenzbereich überhaupt angeglichen wird, legen zwei Begrenzer im Klangbild fest; außerhalb bleibt der Take unverändert.
 
-**Der Autopilot.** Mit **AUTO** (Standard) werden die technischen Einstellungen nach dem Lernen automatisch gewählt. Die Angleichung wird so gewählt, dass im Mittel höchstens 1 dB Färbung von Mikrofon und Raum bleibt (45–85 %). Der Lowcut folgt der Tonhöhe (80–110 Hz). Den De-Esser stellt es aus sicher erkannten Zischlauten ein ([Prüfung](docs/DEESSER_AUTO_2.1.md)): Liegen die lauten S-Laute höchstens 12 dB unter den Vokalen, bleibt die Stärke bei 0 % und die Stimme unbearbeitet; sonst wählt es Frequenz (4–8 kHz) und die kleinste Stärke, die das erreicht (höchstens 60 %, Vokale praktisch unberührt). Bei zu wenig S-Lauten oder Flüstern bleibt die Einstellung, wie sie ist. Danach rechnet das Plugin den gespeicherten Lernmitschnitt im Hintergrund durch die ganze Kette und misst dessen Lautheit am Ausgang nach. So gleicht es aus, was De-Esser, Leveler und EQ an der Lautheit verschieben. Ein latenzfreier Spitzenschutz hält die Sample-Spitzen unter −1 dBFS; der True Peak (dBTP) wird mitgemessen und angezeigt. In der Karte EINGANG steht dann grün „geprüft“ oder orange ein Hinweis auf das, was kein Regler reparieren kann: Übersteuerung, Rauschen, sehr laute Spitzen.
+**Die automatische Einrichtung.** Mit **AUTO EINRICHTEN** (Standard, gemeinsam bei **LERNEN**) werden die technischen Einstellungen nach dem Lernen automatisch gewählt. Die Angleichung wird so gewählt, dass im Mittel höchstens 1 dB Färbung von Mikrofon und Raum bleibt (45–85 %). Der Lowcut folgt der Tonhöhe (80–110 Hz). Den De-Esser stellt es aus sicher erkannten Zischlauten ein ([Prüfung](docs/DEESSER_AUTO_2.1.md)): Liegen die lauten S-Laute höchstens 12 dB unter den Vokalen, bleibt die Stärke bei 0 % und die Stimme unbearbeitet; sonst wählt es Frequenz (4–8 kHz) und die kleinste Stärke, die das erreicht (höchstens 60 %, Vokale praktisch unberührt). Bei zu wenig S-Lauten oder Flüstern bleibt die Einstellung, wie sie ist. Danach rechnet das Plugin den gespeicherten Lernmitschnitt im Hintergrund durch die ganze Kette und misst dessen Lautheit am Ausgang nach. So gleicht es aus, was De-Esser, Leveler und EQ an der Lautheit verschieben. Ein latenzfreier Spitzenschutz hält die Sample-Spitzen unter −1 dBFS; der True Peak (dBTP) wird mitgemessen und angezeigt. In der Karte EINGANG steht dann grün „geprüft“ oder orange ein Hinweis auf das, was kein Regler reparieren kann: Übersteuerung, Rauschen, sehr laute Spitzen.
 
-**Der lernende Leveler (ab 2.5).** Die Grundverstärkung gleicht zuerst die gelernte Lautheit aus. Der langsame Leveler führt danach nur innerhalb begrenzter Bereiche nach. AUTO lernt getrennte Bereiche fürs Anheben und Absenken, einen Hintergrundabstand zum Ziel sowie beide Reaktionszeiten. **LEVELER...** über dem Regler öffnet die Details: Bei 50 % Leveler-Stärke wird die Hälfte der eingestellten Bereiche genutzt. Unter der Schwelle hält die Regelung ihre Verstärkung; die Stimme wird nicht stummgeschaltet. Das Ziel bleibt standardmäßig **−23 LUFS**. Bestehende Projekte aus 2.4 und früher behalten bis zum erneuten Lernen ihre bisherige Regelung. [Verfahren und Prüfungen](docs/LEARNED_LEVELER_2.5.md).
+**Der Pegelausgleich.** Die Grundverstärkung gleicht zuerst die gelernte Lautheit aus. Der langsame Leveler führt danach nur innerhalb begrenzter Bereiche nach. AUTO lernt getrennte Bereiche fürs Anheben und Absenken, einen Hintergrundabstand zum Ziel sowie beide Reaktionszeiten. **PEGELAUSGL.** über dem Regler öffnet bei Bedarf die Details. Die Stärkeanzeige nennt **Aus, Sanft, Normal oder Stark**; beim Standard **Normal** (intern 50 %) wird die Hälfte der eingestellten Bereiche genutzt. **Aus** beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. Unter der Schwelle hält die Regelung ihre Verstärkung; die Stimme wird nicht stummgeschaltet. Das Ziel bleibt standardmäßig **−23 LUFS**. Bestehende Projekte aus 2.4 und früher behalten bis zum erneuten Lernen ihre bisherige Regelung. [Verfahren und Prüfungen](docs/LEARNED_LEVELER_2.5.md).
 
 **Der Weg durchs Plugin.** Lowcut → Angleich-EQ → Feinabstimmung → De-Esser → Grundverstärkung und Leveler → Spitzenschutz (mit AUTO).
 Die Lautheit wird anhand des Gelernten auf das Ziel eingestellt (Standard −23 LUFS); andere Abschnitte können davon abweichen. Alles
@@ -72,7 +74,7 @@ trockene Aufnahmen bleiben die Voraussetzung. Dereverb und Denoise gehören vor 
   </tr>
 </table>
 
-Beide Bilder zeigen eine gelernte Stimme mit Live-Ausgang und eingeschaltetem EQ. Das neue [Leveler-Detailfenster](docs/oberflaeche-leveler.png) zeigt Regelbereiche, Hintergrundschwelle, Reaktionszeiten und aktuelle Verstärkungen.
+Beide Bilder zeigen eine gelernte Stimme mit Live-Ausgang und eingeschaltetem EQ. Das [Pegelausgleich-Detailfenster](docs/oberflaeche-leveler.png) zeigt Regelbereiche, Hintergrundschwelle, Reaktionszeiten und aktuelle Verstärkungen.
 
 Oben in der Karte EINGANG wird die Spur gelernt und die erkannte Stimmlage angezeigt. Darunter das Klangbild mit Referenz (grau),
 gelerntem Eingang (blau), Korrektur (orange) und dem Ausgang live (grün). Darunter sind Klang, De-Esser und Lautheit, ganz unten der optionale EQ. Die **?**-Taste öffnet die Hilfe.
@@ -80,20 +82,22 @@ gelerntem Eingang (blau), Korrektur (orange) und dem Ausgang live (grün). Darun
 ## Anwendung
 
 1. Plugin auf die Sprecherspur legen (mono oder stereo).
-2. **Learn** drücken und die Spur abspielen. Das Plugin prüft selbst, ob sich Klangbild und Lautstärke nicht mehr verändern, und hört dann von allein
-   auf (frühestens nach 20, spätestens nach 30 Sekunden Sprache). Man kann auch vorher **Done** drücken (mindestens 4 Sekunden Sprache). Gemessen werden Klangbild, Tonhöhe und Lautheit. Bei kurzen Takes mit weniger als 20 Sekunden Sprache bis zum Ende abspielen und **Done** drücken.
+2. **AUTO EINRICHTEN** eingeschaltet lassen **LERNEN** drücken und die Spur abspielen. Das Plugin prüft selbst, ob sich Klangbild und Lautstärke nicht mehr verändern, und hört dann von allein
+   auf (frühestens nach 20, spätestens nach 30 Sekunden Sprache). Man kann auch vorher **FERTIG** drücken (mindestens 4 Sekunden Sprache). Gemessen werden Klangbild, Tonhöhe und Lautheit. Bei kurzen Takes mit weniger als 20 Sekunden Sprache bis zum Ende abspielen und **FERTIG** drücken.
 3. Das Plugin zeigt groß an, welche Stimme es erkannt hat (**ERKANNT: Tief (Mann) · 118 Hz**). Bei **Stimmlage: Auto** wählt das Plugin die passende Referenz (unter 160 Hz Mann, bis 225 Hz Frau mittel,
    darüber Frau hoch). Das Gelernte wird mit dem Projekt gespeichert.
-4. Mit **AUTO** (Standard) die Nachmessung abwarten. Der Autopilot setzt Angleichung, Lowcut und De-Esser, lernt bei ausreichendem Material die Leveler-Regelung, misst den Lernmitschnitt nach und zeigt
+4. Mit **AUTO EINRICHTEN** (Standard) die Nachmessung abwarten. Der Autopilot setzt Angleichung, Lowcut und De-Esser, lernt bei ausreichendem Material die Leveler-Regelung, misst den Lernmitschnitt nach und zeigt
    **Autopilot: geprüft, −23,0 LUFS**. Erscheint dort stattdessen ein oranger Hinweis (übersteuert, Rauschen, sehr laute Spitzen),
    liegt das Problem in der Aufnahme selbst. Nachstellen geht jederzeit (z. B. den De-Esser nach Gehör); danach misst der Autopilot mit vorhandenem Lernmitschnitt von selbst neu. Nach erneutem Laden eines Projekts ist für eine neue Prüfung nach Regleränderungen erneutes Lernen nötig.
+
+**Nach dem Lernen:** Die Klangkurve bleibt fest. Der Pegelausgleich arbeitet während der Wiedergabe innerhalb seiner Grenzen weiter. Für den normalen Ablauf ist keine zusätzliche Wahl zwischen gelernter und anderer Regelung nötig.
 
 ## Regler (alle automatisierbar)
 
 | Bereich | Regler | Wirkung |
 |---|---|---|
-| Klang | **AUTO** | Autopilot an/aus (Standard an). Setzt nach dem Lernen Angleichung, Lowcut und De-Esser und lernt bei ausreichendem Material Leveler-Bereiche, Schwelle und Reaktionszeiten; misst die Lautheit der ganzen Kette am gespeicherten Lernmitschnitt nach, Spitzenschutz bei −1 dBFS, Prüfbericht in der Karte EINGANG. Aus = keine automatische Einstellungswahl oder Nachmessung; die Regler bleiben wirksam. |
-| Klang | **Angleichung** | Wie stark die Klangfarbe an die Referenz angeglichen wird. Standard 60 %: Mikrofon und Raum werden angeglichen, die eigene Stimmfarbe bleibt. Nur die Klangform, nie der Pegel; höchstens ±9 dB. |
+| Eingang | **AUTO EINRICHTEN** | Autopilot an/aus (Standard an). Setzt nach dem Lernen Angleichung, Lowcut und De-Esser und lernt bei ausreichendem Material Leveler-Bereiche, Schwelle und Reaktionszeiten; misst die Lautheit der ganzen Kette am gespeicherten Lernmitschnitt nach, Spitzenschutz bei −1 dBFS, Prüfbericht in der Karte EINGANG. Aus = keine automatische Einstellungswahl oder Nachmessung; die Regler bleiben wirksam. |
+| Klang | **Klangmatch** | Wie stark die Klangfarbe an die Referenz angeglichen wird. Standard 60 %: Mikrofon und Raum werden angeglichen, die eigene Stimmfarbe bleibt. Der Prozentwert steuert ausschließlich die Stärke der EQ-Korrektur; Ziel und Pegelausgleich stehen getrennt unter Lautheit. Die EQ-Korrektur ist auf ±9 dB begrenzt. |
 | Klang | **Lowcut** | 24 dB/Oktave, 20–200 Hz (ganz links = aus), Standard 80 Hz. |
 | Klang | **Angleich-Bereich** | Zwei Begrenzer im Klangbild (orange Linien mit Griff unten): Angeglichen wird nur dazwischen, außerhalb bleibt der Take unverändert, mit weichem Übergang über eine Drittel-Oktave. Links 20 Hz – 2 kHz (Standard: keine Grenze), rechts 1 – 20 kHz (Standard 12 kHz, weil die Referenzen darüber nicht mehr verlässlich sind). Ziehen, Umschalt = fein, Doppelklick = Standard. Beispiel: rechts auf 8–10 kHz, damit die Luft einer Stimme erhalten bleibt; links auf 100–150 Hz, damit der Nahbesprechungs-Bass unangetastet bleibt. |
 | De-Esser | **AN / AUS** | Schaltet den De-Esser gezielt ab, zum Vergleich. |
@@ -101,7 +105,7 @@ gelerntem Eingang (blau), Korrektur (orange) und dem Ausgang live (grün). Darun
 | De-Esser | **Frequenz** | 3–10 kHz, Standard 5,5 kHz: ab hier sucht und bearbeitet der De-Esser die S-Laute. |
 | De-Esser | **Anzeige** | Balken = aktuelle Absenkung (0 bis 12 dB, Strich = letzte Spitze), daneben ein Verlauf der letzten Sekunden: jeder Ausschlag ist ein erkannter und gedämpfter S-Laut. |
 | De-Esser | **LISTEN** | Spielt die tatsächlich entfernten Anteile ab (Differenz vor/nach der Absenkung). Ohne Absenkung bleibt es still. Aktiv zeigt der Knopf **DIFF**; für den normalen Klang wieder ausschalten. |
-| Lautheit | **Leveler** | Fährt sanft wie ein Fader und gleicht leise und laute Passagen an: 0 % = aus, 100 % = volle Bereiche. AUTO lernt getrennte Bereiche und Reaktionszeiten aus dem Material; **LEVELER...** öffnet die Details. Alte Projekte behalten bis zum erneuten Lernen die bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach und kompensiert sie innerhalb der Korrekturgrenzen. |
+| Lautheit | **Pegelausgl.** | Gleicht während der Wiedergabe langsame Lautstärkeunterschiede aus. Anzeige: **Aus, Sanft, Normal, Stark**, Standard **Normal**. **Aus** schaltet nur das laufende Nachregeln ab; die feste Grundkorrektur bleibt erhalten. AUTO EINRICHTEN lernt Bereiche und Reaktionszeiten; ein Klick auf **PEGELAUSGL.** öffnet die Details. Alte Projekte behalten bis zum erneuten Lernen die bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; AUTO misst diese Wirkung am Lernmitschnitt nach und kompensiert sie innerhalb der Korrekturgrenzen. |
 | Lautheit | **Ziel** | Ziel für die integrierte Lautheit des Lernmitschnitts: −30 bis −14 LUFS, Standard −23 LUFS. |
 | Lautheit | **Messwert** | Oben rechts in der Karte: gemessene Lautheit des Ausgangs, integriert nach EBU R128 (ausreichend leise Abschnitte ausgeblendet), wie ein Loudness-Meter am Ende einer Passage. Beginnt bei jedem Wiedergabestart neu, Klick = zurücksetzen. Orange = innerhalb ±1 LU um das Ziel. |
 | EQ | **AN / AUS** | Schaltet die fünf Bänder der Feinabstimmung nach dem Angleich zu. Standard aus; aus oder mit allen Bändern auf 0 dB klingt die Spur unverändert. Oben rechts im Klangbild zeigt **EQ AN** (orange) oder **EQ AUS** (grau) den Zustand. |
@@ -113,7 +117,7 @@ DOPPELGANGER ermittelt beim Lernen die **integrierte Lautheit** nach ITU-R BS.17
 
 Die **Grundverstärkung** wird aus der gelernten Lautheit berechnet. Beispiel: Von −30 auf −23 LUFS sind ohne weitere Klang- oder Dynamikänderung ungefähr +7 dB nötig. Mit **AUTO** rechnet das Plugin den gespeicherten Lernmitschnitt anschließend durch Lowcut, Angleich-EQ, Feinabstimmung, De-Esser, Leveler und Spitzenschutz. Es misst den Ausgang nach und korrigiert die Verstärkung innerhalb seiner Grenzen. AUTO aus: Die Lautheitswirkung wird nur vorausberechnet.
 
-**Das Ziel gilt für den nachgemessenen Lernmitschnitt.** Andere Sätze, spätere lautere oder leisere Abschnitte und anders gewählte Exportbereiche können eine andere integrierte Lautheit ergeben. Eine repräsentative Passage mit normaler Sprache lernen; kurze Takes bis zum Ende abspielen und mit **Done** abschließen. Die grüne Prüfung beschreibt die nachgemessene Passage und die dazugehörigen Einstellungen einschließlich der Abtastrate. Bei einem Abtastratenwechsel bitte neu lernen; gespeicherte Prüfungen aus älteren Versionen ohne Abtastrate gelten ebenfalls nicht als geprüft. Der speicherbegrenzte Mitschnitt behält die zuletzt aufgenommenen Samples (bei 44,1/48 kHz bis zu 40 Sekunden, bei höheren Raten gegebenenfalls kürzer).
+**Das Ziel gilt für den nachgemessenen Lernmitschnitt.** Andere Sätze, spätere lautere oder leisere Abschnitte und anders gewählte Exportbereiche können eine andere integrierte Lautheit ergeben. Eine repräsentative Passage mit normaler Sprache lernen; kurze Takes bis zum Ende abspielen und mit **FERTIG** abschließen. Die grüne Prüfung beschreibt die nachgemessene Passage und die dazugehörigen Einstellungen einschließlich der Abtastrate. Bei einem Abtastratenwechsel bitte neu lernen; gespeicherte Prüfungen aus älteren Versionen ohne Abtastrate gelten ebenfalls nicht als geprüft. Der speicherbegrenzte Mitschnitt behält die zuletzt aufgenommenen Samples (bei 44,1/48 kHz bis zu 40 Sekunden, bei höheren Raten gegebenenfalls kürzer).
 
 Der **Leveler** gleicht langsame Pegelunterschiede aus und kann die integrierte Lautheit verändern. AUTO berücksichtigt seine Wirkung bei der Nachmessung. Einzelne Wörter und Spitzen dürfen weiterhin lauter sein: **−23 LUFS ist kein Spitzenpegel von −23 dBFS.**
 
@@ -162,6 +166,7 @@ Die Versionsnummer steht in der Datei `VERSION`, im Plugin-Kopf und im Namen der
 Änderung hochgezählt. Alle Einzelheiten stehen in den [Änderungen](CHANGELOG.md), das Versionsschema in
 [Versionsnummern](docs/VERSIONING.md).
 
+- **2.6 (in Entwicklung)** – Gemeinsame automatische Einrichtung bei LERNEN, eindeutiger Klangmatch-Regler, verständliche Pegelausgleich-Stärke und keine zusätzliche Moduswahl. Audioverarbeitung und Projektkompatibilität unverändert. [Release-Hinweise](docs/releases/2.6.md).
 - **2.5** – Lernende Leveler-Regelung mit getrennten Bereichen, Hintergrundschwelle und langsamen Reaktionszeiten. [Release-Hinweise](docs/releases/2.5.md).
 - **2.4** – Korrekte Stereo-Spektren bei gegenphasigen Signalen und Texteingaben mit Hz/kHz sowie Dezimalkomma. [Release-Hinweise](docs/releases/2.4.md).
 - **2.3** – Zuverlässige Offline-Automation, abgesicherte Lautheitsprüfung bei begrenztem Mitschnitt und Abtastratenwechseln, behobene Nebenläufigkeit. [Release-Hinweise](docs/releases/2.3.md).

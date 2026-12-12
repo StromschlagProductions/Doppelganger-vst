@@ -740,6 +740,59 @@ void learnedLevelerState()
     CHECK (restored->getDisplayInfo().calibrationCurrent);
 }
 
+// Opening the clearer UI must preserve both legacy and learned project settings.
+void learningUiCompatibility()
+{
+    auto findNamed = [] (juce::Component& root, const juce::String& name) -> juce::Component*
+    {
+        std::function<juce::Component* (juce::Component&)> visit = [&] (juce::Component& c) -> juce::Component*
+        {
+            if (c.getName() == name) return &c;
+            for (auto* child : c.getChildren()) if (auto* found = visit (*child)) return found;
+            return nullptr;
+        };
+        return visit (root);
+    };
+    for (bool learned : { false, true })
+    {
+        auto p = std::make_unique<DoppelgangerProcessor>();
+        auto set = [&] (const char* id, float v)
+        { auto* param = p->apvts.getParameter (id); param->setValueNotifyingHost (param->convertTo0to1 (v)); };
+        set ("learnedLeveler", learned ? 1 : 0); set ("leveler", 50); set ("amount", 67);
+        set ("levelUp", 2.75f); set ("levelDownTime", 1.1f);
+        std::vector<float> before;
+        for (auto* param : p->getParameters()) before.push_back (param->getValue());
+        std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
+        size_t index = 0;
+        for (auto* param : p->getParameters()) CHECK (param->getValue() == before[index++]);
+        auto* setup = dynamic_cast<juce::Button*> (findNamed (*editor, "automaticSetup"));
+        auto* learn = dynamic_cast<juce::Button*> (findNamed (*editor, "learnProfile"));
+        auto* tone = dynamic_cast<juce::Slider*> (findNamed (*editor, "toneMatch"));
+        auto* balance = dynamic_cast<juce::Slider*> (findNamed (*editor, "levelBalance"));
+        CHECK (setup && learn && tone && balance);
+        CHECK (setup->getParentComponent() == learn->getParentComponent());
+        CHECK (setup->getBottom() <= learn->getY()); // shared setup belongs to learning, above both sections
+        CHECK (tone->getTextFromValue (67).contains ("%"));
+        CHECK (balance->getTextFromValue (50) == "Normal");
+        bool displayed = false;
+        for (auto* child : balance->getChildren())
+            if (auto* label = dynamic_cast<juce::Label*> (child))
+                if (label->getText() == "Normal") displayed = true;
+        CHECK (displayed); // correct immediately on opening, not only after moving the knob
+        for (double strength : { 0., 20., 50., 85., 100. })
+        {
+            balance->setValue (strength, juce::sendNotificationSync);
+            CHECK (std::abs (p->apvts.getRawParameterValue ("leveler")->load() - strength) < .01);
+            CHECK (p->apvts.getRawParameterValue ("amount")->load() == 67);
+            CHECK (p->apvts.getRawParameterValue ("learnedLeveler")->load() == (learned ? 1 : 0));
+            auto* hostParam = p->apvts.getParameter ("leveler");
+            CHECK (std::abs (hostParam->getValueForText (hostParam->getCurrentValueAsText()) - hostParam->getValue()) < .001f);
+        }
+        editor.reset();
+        CHECK (p->apvts.getRawParameterValue ("learnedLeveler")->load() == (learned ? 1 : 0));
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -764,7 +817,7 @@ int main (int argc, char** argv)
         std::puts ("Concurrent state restore and audio transport passed");
         return 0;
     }
-    learnedLevelerState(); offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
+    learningUiCompatibility(); learnedLevelerState(); offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
     stateAndLearning(); fineTuning(); matchRange(); channelLearning(); fineMouseTests(); rateAndDisplay(); concurrentHostAndAudio(); autopilotProcessor(); stereoCalibrationProcessor(); deesserAutopilotProcessor();
     std::puts ("Processor state, learning, display, concurrency and allocation checks passed");
 }
