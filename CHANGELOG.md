@@ -8,7 +8,8 @@
 - Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; erst ausdrückliches LERNEN aktiviert die gemeinsame Einrichtung. Die Verarbeitung des Levelers bleibt unverändert.
 - NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS; die zusätzliche Abstandszahl entfällt. Alte Projektwerte und Automationen bleiben erhalten.
 - De-Esser: feinere Dosierung bis 14 dB ohne Mindestsprung, moderate automatische Wahl mit Prozent-Verfeinerung und Stärke 0 bei unsicherer Erkennung.
-- Einstellbarer Erkennungsbereich mit Live-Spektrum und Spitzen-Nachlauf; VORHÖREN und LISTEN getrennt. Alte De-Esser-Zustände bleiben bis zum erneuten Lernen unverändert.
+- Einstellbarer Erkennungsbereich mit waagerechtem grünem Farbband; VORHÖREN und LISTEN getrennt. Alte De-Esser-Zustände bleiben bis zum erneuten Lernen oder manuellen Verstellen unverändert.
+- De-Esser-Absenkung direkt in dB statt mehrdeutiger Prozentwerte; gleich große LISTEN-/AN-Schalter und kompakte Bereichsvorschau mit +18 dB Abhörverstärkung und getrenntem Spitzenschutz.
 - Lernknöpfe, Hilfe, Tooltips und Dokumentation sind entsprechend überarbeitet. GUI-Regressionen prüfen die unveränderten Projektwerte und die Zuordnung der Regler.
 
 [Release-Hinweise](docs/releases/2.6.md)

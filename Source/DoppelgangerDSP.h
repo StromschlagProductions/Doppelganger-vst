@@ -1145,7 +1145,7 @@ public:
         gainStatic = std::pow (10.0, staticDb / 20.0);
         staticSnapPending = true;   // die Kanalzahl steht erst beim naechsten process() fest
         gainRide = 1.0;
-        guardGain = 1.0;
+        guardGain = monitorGuardGain = 1.0;
         listenMix = params.deessListen ? 1.0 : 0.0;
         auditionMix = params.deessAudition ? 1.0 : 0.0;
         ctl = 0;
@@ -1270,6 +1270,7 @@ public:
         const double dMax = params.deessNatural ? (kDeessMax0 + kDeessMaxPerAmt) * dAmt
                                               : kDeessMax0 + kDeessMaxPerAmt * dAmt;
         const double dSlope = kDeessSlope;
+        const double minNaturalGain = std::pow (10.0, -dMax / 20.0);
         double minDeessGain = 1, peak = 0, minGuardGain = 1;
 
         for (int i = 0; i < n; ++i)
@@ -1332,6 +1333,9 @@ public:
                     targetGain = std::pow (10.0, -std::min (dMax, (ratioDb - dThr) * dSlope) * focus / 20.0);
             }
             deessGain += (targetGain < deessGain ? envAtt : envRel) * (targetGain - deessGain);
+            // A reduced maximum must take effect even while a previous stronger
+            // reduction is releasing. Legacy sessions keep their old envelope.
+            if (params.deessNatural) deessGain = std::max (deessGain, minNaturalGain);
             minDeessGain = std::min (minDeessGain, deessGain);
             if (ctl == 0)
             {
@@ -1347,7 +1351,7 @@ public:
             listenMix += std::clamp ((params.deessListen ? 1.0 : 0.0) - listenMix, -listenStep, listenStep);
             auditionMix += std::clamp ((params.deessAudition ? 1.0 : 0.0) - auditionMix, -listenStep, listenStep);
             const double gStatic = gainStatic;
-            double kpIn = 0, kpOut = 0, outs[kMaxCh] = {};
+            double kpIn = 0, kpOut = 0, outs[kMaxCh] = {}, normalOuts[kMaxCh] = {};
             for (int c = 0; c < numCh; ++c)
             {
                 auto& ch = chans[(size_t) c];
@@ -1356,27 +1360,42 @@ public:
                 // Both paths use the same gain/leveler, and metering follows the heard output.
                 const double removed = y[c] - d;
                 const double normal = d + listenMix * (removed - d);
-                const double v = (auditionMix >= 1 ? hi[c] : auditionMix > 0 ? normal + auditionMix * (hi[c] - normal) : normal) * gStatic;
+                // Band audition needs monitoring gain: it contains only a small
+                // fraction of speech energy. This never changes detection/processing.
+                constexpr double auditionBoost = 7.943282347; // +18 dB
+                const double preview = hi[c] * auditionBoost;
+                const double v = (auditionMix >= 1 ? preview : auditionMix > 0 ? normal + auditionMix * (preview - normal) : normal) * gStatic;
                 // Messung fuer den Leveler: nach der Grundverstaerkung, vor dem Leveler
                 const double k = ch.k2.process (kHp, ch.k1.process (kShelf, d * gStatic));
                 kpIn += k * k;
                 outs[c] = v * gainRide;
+                normalOuts[c] = d * gStatic * gainRide;
             }
             // Spitzenschutz (Autopilot): latenzfrei, greift nur, wenn eine Spitze die Grenze wirklich ueberschreitet.
             // Sofort auf die noetige Absenkung, danach in 80 ms zurueck. Beide Kanaele gekoppelt (kein Wandern im Stereobild).
             if (params.peakGuard)
             {
                 double p = 0;
-                for (int c = 0; c < numCh; ++c) p = std::max (p, std::abs (outs[c]));
+                for (int c = 0; c < numCh; ++c) p = std::max (p, std::abs (normalOuts[c]));
                 guardGain += guardRel * (1.0 - guardGain);
                 if (p * guardGain > guardCeiling) guardGain = guardCeiling / p;
                 minGuardGain = std::min (minGuardGain, guardGain);
             }
             else guardGain = 1.0;
+            // Separate protection for the amplified preview. Listening must not
+            // leave gain reduction behind in the normal output when switched off.
+            if (auditionMix > 0)
+            {
+                double previewPeak = 0;
+                for (int c = 0; c < numCh; ++c) previewPeak = std::max (previewPeak, std::abs (outs[c] * guardGain));
+                monitorGuardGain += guardRel * (1.0 - monitorGuardGain);
+                if (previewPeak * monitorGuardGain > guardCeiling) monitorGuardGain = guardCeiling / previewPeak;
+            }
+            else monitorGuardGain = 1.0;
             for (int c = 0; c < numCh; ++c)
             {
                 auto& ch = chans[(size_t) c];
-                const double o = outs[c] * guardGain;
+                const double o = outs[c] * guardGain * monitorGuardGain;
                 const double ko = ch.o2.process (kHp, ch.o1.process (kShelf, o));
                 kpOut += ko * ko;
                 io[c][i] = (float) o;
@@ -1552,7 +1571,7 @@ private:
     bool levelerSpeech = false;
     double staticDb = 0, ride1 = 0, ride2 = 0, gainRide = 1;
     double listenMix = 0, auditionMix = 0, listenStep = 1;
-    double guardGain = 1, guardRel = 0, guardCeiling = 0.891;
+    double guardGain = 1, monitorGuardGain = 1, guardRel = 0, guardCeiling = 0.891;
     double gainStatic = 1, staticCoef = 0, rideOffCoef = 0, rideUpCoef = 0, rideDownCoef = 0, rideSmoothCoef = 0;
     int ctl = 0;
 };

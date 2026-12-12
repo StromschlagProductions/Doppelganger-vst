@@ -852,5 +852,17 @@ int main() {
         const size_t peak = (size_t) (std::max_element (ad.begin(), ad.end()) - ad.begin());
         CHECK (dop::kRefGridHz[peak] > 5500 && dop::kRefGridHz[peak] < 7500);
         for (size_t i = 0; i < ad.size(); ++i) CHECK (std::abs (ad[i] - bd[i]) < 1e-4f);
+        for (auto v : ad) CHECK (v >= 0 && v <= 1);
+        auto quiet = same;
+        for (auto& v : quiet.input) v *= .1f;
+        for (auto& v : quiet.inputRight) v *= .1f;
+        for (auto& v : quiet.deesser) v *= .1f;
+        for (auto& v : quiet.deesserRight) v *= .1f;
+        CHECK (b.analyse (quiet, bi, bo, &bd));
+        for (size_t i = 0; i < ad.size(); ++i) CHECK (std::abs (ad[i] - bd[i]) < 1e-4f);
+        // A voice-body tone must not illuminate the high-frequency colour field.
+        same.deesser = same.input; same.deesserRight = same.inputRight;
+        CHECK (a.analyse (same, ai, ao, &ad));
+        CHECK (*std::max_element (ad.begin(), ad.end()) < .01f);
     }
  spectrumTests(); engineTests(); transitionTests(); learningTests(); fineTests(); deesserSelectivity(); integratedLoudnessTests(); channelLoudnessTests(); fineRateAndAutomationTests(); removedListenTests(); autopilotTests(); deesserAutopilotTests(); std::puts ("DSP, FFT and learning regressions passed"); }

@@ -850,6 +850,22 @@ void learningUiCompatibility()
         auto* audition = dynamic_cast<juce::Button*> (findNamed (*editor, "deesserAudition"));
         auto* removed = dynamic_cast<juce::Button*> (findNamed (*editor, "deesserRemoved"));
         CHECK (band && bandLow && bandHigh && audition && removed);
+        auto* reduction = dynamic_cast<juce::Slider*> (findNamed (*editor, "deesserStrength"));
+        auto* enabled = dynamic_cast<juce::Button*> (findNamed (*editor, "deesserEnabled"));
+        CHECK (reduction && enabled);
+        CHECK (enabled->getWidth() == removed->getWidth() && enabled->getHeight() == removed->getHeight());
+        CHECK (audition->getWidth() < enabled->getWidth() + removed->getWidth());
+        CHECK (audition->getHeight() < removed->getHeight());
+        set ("deessNatural", 0); set ("deess", 10);
+        CHECK (std::abs (reduction->getValue() - 4.1) < .001); // legacy host values are truthfully displayed in dB
+        CHECK (p->apvts.getRawParameterValue ("deessNatural")->load() < .5f); // no feedback writes
+        {
+            juce::Slider::ScopedDragNotification userEdit (*reduction);
+            reduction->setValue (1.4, juce::sendNotificationSync);
+        }
+        CHECK (p->apvts.getRawParameterValue ("deessNatural")->load() > .5f);
+        CHECK (std::abs (p->apvts.getRawParameterValue ("deess")->load() - 10) < .01f);
+        CHECK (reduction->getTextFromValue (1.4).contains ("dB"));
         bandLow->setText ("5,8 kHz", juce::sendNotificationSync);
         bandHigh->setText ("10,9 kHz", juce::sendNotificationSync);
         CHECK (std::abs (p->apvts.getRawParameterValue ("deessFreq")->load() - 5800) < .1);

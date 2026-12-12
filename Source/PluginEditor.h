@@ -96,6 +96,8 @@ private:
     float value = -100.0f, secs = 0.0f, goal = -23.0f;
 };
 
+class DeesserStrengthAttachment;
+
 class DoppelgangerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -135,6 +137,7 @@ private:
     void setupKnob (Knob&, const juce::String& paramId, const juce::String& title, const juce::String& tip, double resetValue);
     Knob amountKnob, lowcutKnob, deessKnob, levelerKnob, targetKnob;
     std::unique_ptr<juce::Component> deesserRange;
+    std::unique_ptr<DeesserStrengthAttachment> deesserStrength;
 
     struct FineBand
     {

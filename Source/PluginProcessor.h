@@ -85,7 +85,7 @@ public:
     dop::Engine& getEngine() { return engine; }
 
     // Live-Spektrum von Eingang und Ausgang (nur Message-Thread). Liefert true, wenn Signal anliegt;
-    // die Kurven sind in dB (Mittel von 100-8000 Hz = 0) auf dem Referenzgitter.
+    // Eingang/Ausgang in dB (Mittel 100-8000 Hz = 0); optionales De-Esser-Farbband: Hinweise 0..1.
     bool getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurve& outDb, dop::GridCurve* deesserDb = nullptr);
     void setLiveSpectrumEnabled (bool enabled);
     double getAnalysisSampleRate() const { const juce::ScopedLock guard (stateLock); return currentFs; }

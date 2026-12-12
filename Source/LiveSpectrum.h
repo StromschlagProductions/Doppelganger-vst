@@ -19,10 +19,43 @@ public:
         if (fs != frame.sampleRate) prepare (frame.sampleRate);
         transform (frame.input, frame.channels == 2 ? &frame.inputRight : nullptr, frame.end, inDb);
         transform (frame.output, frame.channels == 2 ? &frame.outputRight : nullptr, frame.end, outDb);
-        if (deesserDb != nullptr) transform (frame.deesser, frame.channels == 2 ? &frame.deesserRight : nullptr, frame.end, *deesserDb, false);
+        if (deesserDb != nullptr)
+        {
+            transform (frame.deesser, frame.channels == 2 ? &frame.deesserRight : nullptr, frame.end, *deesserDb, false);
+            candidateMap (*deesserDb);
+        }
         return true;
     }
 private:
+    // Relative local high-band energy against the voice body, with a spectral
+    // share gate to reject remote FFT leakage. Values are 0..1 potential evidence,
+    // independent of reduction strength and selected range, not phonetic labels.
+    void candidateMap (GridCurve& out) const
+    {
+        const double binHz = fs / kLiveFft;
+        double total = 0, body = 0;
+        for (size_t k = 1; k < power.size(); ++k)
+        {
+            total += power[k];
+            if (k * binHz >= 100 && k * binHz <= 3000) body += power[k];
+        }
+        const double rmsPower = total * 2.0 / (0.375 * kLiveFft * kLiveFft);
+        const double gate = std::clamp ((10.0 * std::log10 (rmsPower + 1e-30) + 80.0) / 20.0, 0.0, 1.0);
+        for (size_t i = 0; i < out.size(); ++i)
+        {
+            const double f = kRefGridHz[i];
+            out[i] = 0;
+            if (f < 3000 || f >= fs * .5 || total <= 1e-20) continue;
+            const int first = std::max (1, (int) std::ceil (f / std::exp2 (1.0 / 6) / binHz));
+            const int last = std::min ((int) power.size() - 1, (int) std::floor (f * std::exp2 (1.0 / 6) / binHz));
+            double band = 0;
+            for (int k = first; k <= last; ++k) band += power[(size_t) k];
+            const double ratio = 10.0 * std::log10 ((band + 1e-30) / (body + 1e-30));
+            const double contrast = std::clamp ((ratio + 18.0) / 24.0, 0.0, 1.0);
+            const double share = std::sqrt (std::clamp (band / total / .1, 0.0, 1.0));
+            out[i] = (float) (gate * contrast * share);
+        }
+    }
     struct Tap { int first = 0; std::vector<float> weights; };
     void prepare (double sampleRate)
     {
