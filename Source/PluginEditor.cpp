@@ -62,9 +62,9 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
     body ("Am besten eine Stelle lernen, an der die Figur normal spricht, nicht nur schreit oder flüstert.");
 
     head ("NACH DEM LERNEN");
-    body ("LERNEN richtet Klang und Lautheit gemeinsam ein. Das Plugin schlägt Klangmatch und Lowcut vor, wählt bei ausreichend erkannten S-Lauten die De-Esser-Einstellung und bestimmt Bereiche und Zeiten für den Pegelausgleich. Nachstellen ist jederzeit möglich.");
+    body ("LERNEN richtet Klang und Lautheit gemeinsam ein. Das Plugin schlägt Klangmatch und Lowcut vor, wählt bei ausreichend erkannten S-Lauten die De-Esser-Einstellung und bestimmt Bereiche und Zeiten für den Leveler. Nachstellen ist jederzeit möglich.");
     body ("Die Grundverstärkung bringt den Lernmitschnitt in Richtung des eingestellten Lautheitsziels, standardmäßig −23 LUFS. Der Mitschnitt wird durch die ganze Kette gerechnet und am Ausgang nachgemessen. Die Zeile unter der Tonhöhe zeigt das Ergebnis: grün geprüft oder orange ein Hinweis auf Übersteuerung, Rauschen, sehr laute Spitzen oder ein unerreichbares Ziel. Alle Messwerte stehen im Tooltip von LERNEN.");
-    note ("Die gelernte Klangkurve bleibt anschließend fest; der Pegelausgleich regelt langsame Lautstärkeunterschiede laufend nach. Das Lautheitsziel gilt für den Lernmitschnitt, nicht für jedes Wort. Nach dem Öffnen eines Projekts gilt die gespeicherte Prüfung nur für genau die dazugehörigen Einstellungen. Eine neue Prüfung nach Änderungen erfordert erneutes Lernen.");
+    note ("Die gelernte Klangkurve bleibt anschließend fest; der Leveler regelt langsame Lautstärkeunterschiede laufend nach. Das Lautheitsziel gilt für den Lernmitschnitt, nicht für jedes Wort. Nach dem Öffnen eines Projekts gilt die gespeicherte Prüfung nur für genau die dazugehörigen Einstellungen. Eine neue Prüfung nach Änderungen erfordert erneutes Lernen.");
 
     head ("STIMMLAGE");
     body ("Auto wählt die Referenz nach der gelernten Tonhöhe: unter 160 Hz Tief (Mann), bis 225 Hz Mittel (Frau), darüber Hoch (Frau). "
@@ -112,8 +112,8 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
     note ("Das Ziel gilt für den nachgemessenen Lernmitschnitt. Andere Sätze, spätere lautere oder leisere Abschnitte und andere Exportbereiche können abweichen. "
           "Eine repräsentative Passage mit normaler Sprache lernen. Einzelne Wörter dürfen unterschiedlich laut sein; −23 LUFS ist kein Spitzenpegel von −23 dBFS. "
           "Die grüne Prüfung beschreibt den Mitschnitt und die zugehörigen Einstellungen einschließlich der Abtastrate. Nach einem Abtastratenwechsel bitte neu lernen. Der begrenzte Mitschnitt behält die zuletzt aufgenommenen Samples.");
-    body ("Pegelausgleich: gleicht während der Wiedergabe leise und laute Passagen langsam aus. Die Anzeige nennt Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. "
-          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf PEGELAUSGL. zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. Die Schwelle ist ein Abstand unter dem LUFS-Ziel; darunter wird die Verstärkung gehalten, ohne das Audio stummzuschalten. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
+    body ("Leveler: gleicht während der Wiedergabe leise und laute Passagen langsam aus. Die Anzeige nennt Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. "
+          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf LEVELER zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. Die Schwelle ist ein Abstand unter dem LUFS-Ziel; darunter wird die Verstärkung gehalten, ohne das Audio stummzuschalten. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
     body ("Messwert oben rechts in der Karte: die gemessene Lautheit des Ausgangs, integriert nach EBU R128, wie sie ein Loudness-Meter am Ende einer "
           "Passage anzeigt (ausreichend leise Abschnitte werden ausgeblendet). Die Messung beginnt bei jedem Wiedergabestart neu, ein Klick setzt sie sofort zurück. "
           "Orange heißt: innerhalb von ±1 LU um das Ziel. Erst nach einigen Sekunden Sprache ist der Wert aussagekräftig.");
@@ -481,7 +481,7 @@ public:
             sliders[i].setTextBoxStyle (juce::Slider::TextBoxBelow, false, 100, 18);
             sliders[i].setTooltip (juce::String::fromUTF8 (i == 2
                 ? "Abstand unter dem LUFS-Ziel. Darunter wird die Regelung gehalten; das Audio bleibt offen."
-                : i < 2 ? "Grenze bei voller Stärke. Der Pegelausgleich-Regler bestimmt die tatsächlich genutzten Bereiche."
+                : i < 2 ? "Grenze bei voller Stärke. Der Leveler-Regler bestimmt die tatsächlich genutzten Bereiche."
                 : "Langsame Reaktion auf Lautheitsunterschiede. Keine Kompressor-Attackzeit."));
             addAndMakeVisible (sliders[i]);
             attachments[i] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, ids[i], sliders[i]);
@@ -567,7 +567,7 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
         }
         timerCallback();
     };
-    learnButton.setTooltip (u8 ("Misst Klang und Lautheit und stellt beides gemeinsam ein. Eine typische Sprachpassage abspielen. Danach bleibt die Klangkurve fest; der Pegelausgleich regelt langsam weiter."));
+    learnButton.setTooltip (u8 ("Misst Klang und Lautheit und stellt beides gemeinsam ein. Eine typische Sprachpassage abspielen. Danach bleibt die Klangkurve fest; der Leveler regelt langsam weiter."));
     learnButton.setName ("learnProfile");
     forgetButton.setButtonText (u8 ("LÖSCHEN"));
     forgetButton.setTooltip (u8 ("Gelerntes löschen. Danach arbeiten nur Lowcut, De-Esser und Leveler."));
@@ -581,13 +581,13 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     content.addAndMakeVisible (registerBox);
 
     setupKnob (amountKnob, "amount", u8 ("KLANGMATCH"),
-               u8 ("Dieser Prozentwert bestimmt nur die Stärke der EQ-Klangkorrektur. Die Ziellautheit und der Pegelausgleich haben eigene Regler. Beim Lernen wird die Stärke aus dem Abstand zur Referenz vorgeschlagen (45–85 %). Doppelklick: 60 %"), 60.0);
+               u8 ("Dieser Prozentwert bestimmt nur die Stärke der EQ-Klangkorrektur. Die Ziellautheit und der Leveler haben eigene Regler. Beim Lernen wird die Stärke aus dem Abstand zur Referenz vorgeschlagen (45–85 %). Doppelklick: 60 %"), 60.0);
     setupKnob (lowcutKnob, "lowcut", u8 ("LOWCUT"), u8 ("Hochpass 24 dB/Oktave, ganz links aus. Beim Lernen nach der Tonhöhe gesetzt (80–110 Hz). Doppelklick: 80 Hz"), 80.0);
     setupKnob (deessKnob, "deess", u8 ("STÄRKE"), u8 ("Wie weit Zischlaute abgesenkt werden: 25 % ≈ 3 dB, 100 % ≈ 10 dB. "
                                                      "Beim Lernen aus den erkannten S-Lauten gesetzt (0 % = unauffällig, unbearbeitet). Doppelklick: 25 %"), 25.0);
     setupKnob (deessFreqKnob, "deessFreq", u8 ("FREQUENZ"),
                u8 ("Ab hier sucht und bearbeitet der De-Esser die S-Laute. Mit „Listen“ abhören. Doppelklick: 5,5 kHz"), 5500.0);
-    setupKnob (levelerKnob, "leveler", u8 ("PEGELAUSGL."),
+    setupKnob (levelerKnob, "leveler", u8 ("LEVELER"),
                u8 ("Stärke des laufenden Lautstärkeausgleichs: Aus, Sanft, Normal oder Stark. Die feste Grundkorrektur bleibt auch bei Aus erhalten. Doppelklick: Normal."), 50.0);
     amountKnob.slider.setName ("toneMatch");
     levelerKnob.slider.setName ("levelBalance");
@@ -756,7 +756,7 @@ void DoppelgangerEditor::updateAutopilotReport()
 {
     const auto& i = shown;
     autoLine = {}; autoState = 0;
-    juce::StringArray tip { u8 ("LERNEN misst Klang und Lautheit und stellt beides gemeinsam ein. Eine typische Sprachpassage abspielen. Danach bleibt die Klangkurve fest; der Pegelausgleich regelt langsam weiter.") };
+    juce::StringArray tip { u8 ("LERNEN misst Klang und Lautheit und stellt beides gemeinsam ein. Eine typische Sprachpassage abspielen. Danach bleibt die Klangkurve fest; der Leveler regelt langsam weiter.") };
     if (proc.isLearning() || ! i.profile.valid || i.needsRelearnForLoudness)
     {
         autoTip = tip.joinIntoString ("\n");
@@ -1179,7 +1179,7 @@ void DoppelgangerEditor::paint (juce::Graphics& g)
     card (12.0f, 310.0f, 172.0f, 128.0f, "KLANG");
     card (194.0f, 310.0f, 292.0f, 128.0f, "DE-ESSER");
     card (496.0f, 310.0f, 172.0f, 128.0f, "LAUTHEIT");
-    card (12.0f, 450.0f, (float) W - 24.0f, 108.0f, showingLevelerDetails ? "PEGELAUSGLEICH" : "EQ");
+    card (12.0f, 450.0f, (float) W - 24.0f, 108.0f, showingLevelerDetails ? "LEVELER" : "EQ");
 
     // De-Esser-Anzeige: Balken (aktuelle Absenkung, haengt von oben) + Verlauf der letzten Sekunden
     {

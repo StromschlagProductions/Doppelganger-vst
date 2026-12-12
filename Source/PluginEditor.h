@@ -147,7 +147,7 @@ private:
     FineNodes fineNodes { proc.apvts };
     IntegratedLoudness intLoudness;
 
-    juce::TextButton levelerDetailsButton { "PEGELAUSGL." }, levelerBackButton;
+    juce::TextButton levelerDetailsButton { "LEVELER" }, levelerBackButton;
     std::unique_ptr<juce::Component> levelerPanel;
     bool showingLevelerDetails = false;
     juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton;
