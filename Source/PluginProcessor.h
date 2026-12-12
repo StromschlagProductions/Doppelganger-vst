@@ -100,6 +100,8 @@ private:
     void invalidateCalibration();      // stateLock held; invalidates queued and running worker results
     void drainFifo();
     void redesign();
+    void fillLevelerParams (dop::EngineParams&) const; // atomic loads only, safe in audio callback
+    std::array<std::atomic<float>*, 6> pLearnedLeveler {};
     void updateTakeLoudness();          // Lautheit nach EQ + Feinabstimmung (Aufrufer haelt stateLock)
     int effectiveRegister() const;
     void applyAutopilotSettings();      // nach dem Lernen: Angleichung und Lowcut setzen (ohne stateLock aufrufen)

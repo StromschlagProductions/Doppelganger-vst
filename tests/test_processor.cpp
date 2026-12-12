@@ -691,6 +691,55 @@ void concurrentStateRestore()
     host.join();
 }
 
+void learnedLevelerState()
+{
+    auto p = std::make_unique<DoppelgangerProcessor>(); p->prepareToPlay (48000, 512);
+    p->startLearning(); feed (*p, 48000, 8); p->finishLearning();
+    juce::MemoryBlock pending; p->getStateInformation (pending);
+    p->setStateInformation (pending.getData(), (int) pending.getSize());
+    const auto curve = p->getDisplayInfo().profile.curveDb;
+    CHECK (p->getDisplayInfo().profile.leveler.valid);
+    DoppelgangerProcessorTestAccess::tick (*p);
+    CHECK (p->apvts.getRawParameterValue ("learnedLeveler")->load() > .5f);
+    CHECK (p->getDisplayInfo().profile.curveDb == curve); // learning dynamics must never rewrite the EQ profile
+    p->waitForCalibration (20000);
+    CHECK (p->getDisplayInfo().calibrationCurrent);
+    juce::MemoryBlock state; p->getStateInformation (state);
+    auto restored = std::make_unique<DoppelgangerProcessor>(); restored->prepareToPlay (48000, 512);
+    restored->setStateInformation (state.getData(), (int) state.getSize());
+    for (const char* id : { "learnedLeveler", "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" })
+        CHECK (restored->apvts.getRawParameterValue (id)->load() == p->apvts.getRawParameterValue (id)->load());
+    // Any dynamic control change invalidates certification, including offline without a timer callback.
+    restored->setNonRealtime (true);
+    auto* floor = restored->apvts.getParameter ("levelFloor");
+    floor->setValueNotifyingHost (floor->convertTo0to1 (25));
+    juce::AudioBuffer<float> silent (2, 128); silent.clear(); process (*restored, silent);
+    CHECK (! restored->getDisplayInfo().calibrationCurrent);
+    // Make a true legacy-mode calibration before removing the new parameters from its saved state.
+    auto* mode = p->apvts.getParameter ("learnedLeveler"); mode->setValueNotifyingHost (0);
+    p->waitForCalibration (20000);
+    CHECK (p->getDisplayInfo().calibrationCurrent);
+    p->getStateInformation (state);
+    // Loading an old state into a previously learned instance must not inherit its new controls.
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    auto tree = juce::ValueTree::fromXml (*xml);
+    for (const char* id : { "learnedLeveler", "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" })
+        tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+    auto profile = tree.getChildWithName ("PROFILE");
+    juce::StringArray key; key.addTokens (profile.getProperty ("calibKey").toString(), " ", "");
+    CHECK (key.size() >= 7);
+    for (int i = 0; i < 6; ++i) key.remove (key.size() - 2); // keep the final sample-rate value
+    profile.setProperty ("calibKey", key.joinIntoString (" "), nullptr);
+    for (const char* id : { "levelerMeasured", "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" })
+        profile.removeProperty (id, nullptr);
+    auto oldXml = tree.createXml(); juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*oldXml, old);
+    restored->setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (restored->apvts.getRawParameterValue ("learnedLeveler")->load() == 0);
+    CHECK (restored->apvts.getRawParameterValue ("levelFloor")->load() == 16);
+    silent.clear(); process (*restored, silent);
+    CHECK (restored->getDisplayInfo().calibrationCurrent);
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -705,6 +754,8 @@ int main (int argc, char** argv)
         CHECK (std::abs (parse ("fineQ1", "0,75") - (0.75f)) < 0.02f);
         CHECK (std::abs (parse ("matchHigh", "ganz oben") - (20000.0f)) < 0.02f);
         CHECK (std::abs (parse ("matchLow", "ganz unten") - (20.0f)) < 0.02f);
+        CHECK (std::abs (parse ("levelUp", "2,75 dB") - 2.75f) < .02f);
+        CHECK (std::abs (parse ("levelDownTime", "0,9 s") - .9f) < .02f);
     }
 
     if (argc > 1 && juce::String (argv[1]) == "--concurrency")
@@ -713,7 +764,7 @@ int main (int argc, char** argv)
         std::puts ("Concurrent state restore and audio transport passed");
         return 0;
     }
-    offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
+    learnedLevelerState(); offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
     stateAndLearning(); fineTuning(); matchRange(); channelLearning(); fineMouseTests(); rateAndDisplay(); concurrentHostAndAudio(); autopilotProcessor(); stereoCalibrationProcessor(); deesserAutopilotProcessor();
     std::puts ("Processor state, learning, display, concurrency and allocation checks passed");
 }

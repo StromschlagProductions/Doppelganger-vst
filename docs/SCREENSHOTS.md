@@ -29,6 +29,8 @@ dieser Beispielinstanz, keine Messungen einer Nutzeraufnahme.
 
 Das Werkzeug schreibt außerdem `docs/screenshots.json` mit der einkompilierten Version
 und den erzeugten PNG-Dateien. Diesen Manifest-Eintrag nicht manuell hochsetzen.
+Seit 2.5 wird zusätzlich `oberflaeche-leveler.png` mit geöffnetem echtem Leveler-Detailfenster erzeugt.
+
 Vor Veröffentlichung prüft der Workflow die Übereinstimmung mit `VERSION` und das
 Vorhandensein aller aufgeführten Bilder. Das Manifest wird als Release-Asset angehängt,
 damit die Homepage künftige Aufnahmen aus genau dem freigegebenen Release-Tag laden kann.

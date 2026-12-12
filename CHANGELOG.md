@@ -1,5 +1,21 @@
 # Änderungen
 
+## 2.5 – 12. Dezember 2026
+
+- AUTO lernt getrennte Leveler-Bereiche, langsame Reaktionszeiten und einen Hintergrundabstand. Detailfenster unter LEVELER... mit automatisierbaren Parametern und tatsächlicher Gain-Anzeige.
+- Neue Parameter werden bei Wiedergabe, Nachmessung und Zustandssicherung gemeinsam berücksichtigt; alte Projekte behalten ihren bisherigen Leveler.
+- Kleine Lautheitsschwankungen bleiben im Ruhebereich, unter der Hintergrundschwelle wird die Verstärkung gehalten. Kein zusätzlicher Kompressor oder Gate. Referenzkurven unverändert.
+
+[Release-Hinweise](docs/releases/2.5.md) · [Verfahren und Prüfgrenzen](docs/LEARNED_LEVELER_2.5.md)
+
+## 2.4 – Stereoanzeige und Texteingaben
+
+- Gegenphasige Stereoanteile bleiben im Live-Spektrum sichtbar; die Anzeige mittelt die Kanalleistungen.
+- Frequenzeingaben verstehen Hz/kHz und Dezimalkomma; weitere Eingaben für dB, LUFS und Q lesen die angezeigten Einheiten korrekt.
+- Windows-Abnahme wartet pluginval ausdrücklich ab und prüft das vollständige Erfolgsprotokoll.
+
+[Release-Hinweise](docs/releases/2.4.md)
+
 ## 2.3 – 27. November 2026
 
 - **Offline-Export:** Änderungen an Angleichung, Stimmlage, Angleich-Bereich und EQ-Lautheitsausgleich werden vor dem nächsten Audioblock übernommen, auch ohne Message-Loop-Takt. Hintergrund-Ergebnisse verändern eine laufende Offline-Berechnung nicht; eine veraltete Nachkorrektur wird dabei nicht angewendet. Der Echtzeitpfad bleibt frei von zusätzlichen Sperren und Speicheranforderungen.
