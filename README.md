@@ -1,8 +1,6 @@
 # DOPPELGANGER – Audio Drama Voice Matcher
 
-In Entwicklung: **2.6** · [Änderungen und Hinweise](docs/releases/2.6.md)
-
-Veröffentlicht: **2.5** · [Release-Hinweise](docs/releases/2.5.md)
+Aktuelle Version: **2.6** · [Änderungen und Hinweise](docs/releases/2.6.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dunkel.png">
@@ -171,7 +169,7 @@ Die Versionsnummer steht in der Datei `VERSION`, im Plugin-Kopf und im Namen der
 Änderung hochgezählt. Alle Einzelheiten stehen in den [Änderungen](CHANGELOG.md), das Versionsschema in
 [Versionsnummern](docs/VERSIONING.md).
 
-- **2.6 (in Entwicklung)** – Gemeinsames Lernen, klare Klang-/Leveler-Bedienung sowie ein feiner dosierbarer De-Esser mit einstellbarem Bereich, grünem Farbband und zwei Hörkontrollen. Bestehende Projekte bleiben kompatibel. [Release-Hinweise](docs/releases/2.6.md).
+- **2.6** – Gemeinsames Lernen, klare Klang-/Leveler-Bedienung sowie ein feiner dosierbarer De-Esser mit einstellbarem Bereich, grünem Farbband und zwei Hörkontrollen. Bestehende Projekte bleiben kompatibel. [Release-Hinweise](docs/releases/2.6.md).
 - **2.5** – Lernende Leveler-Regelung mit getrennten Bereichen, Hintergrundschwelle und langsamen Reaktionszeiten. [Release-Hinweise](docs/releases/2.5.md).
 - **2.4** – Korrekte Stereo-Spektren bei gegenphasigen Signalen und Texteingaben mit Hz/kHz sowie Dezimalkomma. [Release-Hinweise](docs/releases/2.4.md).
 - **2.3** – Zuverlässige Offline-Automation, abgesicherte Lautheitsprüfung bei begrenztem Mitschnitt und Abtastratenwechseln, behobene Nebenläufigkeit. [Release-Hinweise](docs/releases/2.3.md).

@@ -1,6 +1,6 @@
 # Änderungen
 
-## 2.6 – in Entwicklung
+## 2.6 – 12. Dezember 2026
 
 - LERNEN richtet Klang und Pegel gemeinsam ein, ohne zusätzlichen Auto-Schalter. Die Klangkorrektur heißt KLANGMATCH; ihr Prozentwert betrifft nur den Klang.
 - LEVELER zeigt die Stärke als Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln, nicht die gelernte Grundkorrektur.
