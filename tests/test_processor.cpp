@@ -813,6 +813,35 @@ void learningUiCompatibility()
             CHECK (p->apvts.getRawParameterValue ("fineOn")->load() > .5f);
             CHECK (std::abs (p->apvts.getRawParameterValue ("fineDb3")->load() + 2.5f) < .001f);
         }
+        // Absolute threshold editing must preserve the distance-based host/state contract.
+        auto* threshold = dynamic_cast<juce::Slider*> (findNamed (*panel, "levelFloor"));
+        CHECK (threshold != nullptr);
+        CHECK (std::abs (threshold->getValue() + 39.0) < .001);
+        CHECK (threshold->getTextFromValue (-39).contains ("LUFS"));
+        CHECK (std::abs (threshold->getValueFromText (juce::String::fromUTF8 ("−39,25 LUFS")) + 39.25) < .001);
+        if (learned)
+        {
+            threshold->setValue (-45.25, juce::sendNotificationSync);
+            CHECK (std::abs (p->apvts.getRawParameterValue ("levelFloor")->load() - 22.25f) < .001f);
+            CHECK (std::abs (p->apvts.getRawParameterValue ("target")->load() + 23.0f) < .001f);
+        }
+        // Automation/target changes refresh the GUI without feeding clamped UI values back to the host.
+        for (float goal : { -14.f, -30.f, -23.f })
+            for (float distance : { 6.f, 40.f, 16.25f })
+            {
+                set ("levelFloor", distance); set ("target", goal);
+                CHECK (std::abs (p->apvts.getRawParameterValue ("levelFloor")->load() - distance) < .001f);
+                CHECK (std::abs (threshold->getValue() - (goal - distance)) < .001);
+                CHECK (std::abs (threshold->getMinimum() - (goal - 40)) < .001);
+                CHECK (std::abs (threshold->getMaximum() - (goal - 6)) < .001);
+            }
+        set ("target", -23); set ("levelFloor", 16);
+        CHECK (std::abs (threshold->getValue() + 39) < .001);
+        // Reopening retains the actual saved distance and reconstructs the same LUFS display.
+        juce::MemoryBlock thresholdState; p->getStateInformation (thresholdState);
+        set ("levelFloor", 25);
+        p->setStateInformation (thresholdState.getData(), (int) thresholdState.getSize());
+        CHECK (std::abs (threshold->getValue() + 39) < .001);
         // Explicit LERNEN enables the joint workflow even for an old/manual project.
         learn->onClick();
         CHECK (p->isLearning() && p->isAutopilotOn());

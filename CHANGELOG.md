@@ -6,6 +6,7 @@
 - LEVELER zeigt die Stärke als Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln, nicht die gelernte Grundkorrektur.
 - Die Leveler-Details ersetzen vorübergehend die fünf unteren EQ-Bänder; ZURÜCK stellt deren Regler wieder dar, ohne ihre Wirkung zu ändern. Kein überlagerndes Fenster.
 - Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; erst ausdrückliches LERNEN aktiviert die gemeinsame Einrichtung. Der DSP ist unverändert.
+- NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS; die zusätzliche Abstandszahl entfällt. Alte Projektwerte und Automationen bleiben erhalten.
 - Lernknöpfe, Hilfe, Tooltips und Dokumentation sind entsprechend überarbeitet. GUI-Regressionen prüfen die unveränderten Projektwerte und die Zuordnung der Regler.
 
 [Release-Hinweise](docs/releases/2.6.md)

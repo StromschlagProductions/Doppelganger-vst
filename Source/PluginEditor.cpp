@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ParameterText.h"
 #include <BinaryData.h>
 
 namespace
@@ -113,7 +114,7 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
           "Eine repräsentative Passage mit normaler Sprache lernen. Einzelne Wörter dürfen unterschiedlich laut sein; −23 LUFS ist kein Spitzenpegel von −23 dBFS. "
           "Die grüne Prüfung beschreibt den Mitschnitt und die zugehörigen Einstellungen einschließlich der Abtastrate. Nach einem Abtastratenwechsel bitte neu lernen. Der begrenzte Mitschnitt behält die zuletzt aufgenommenen Samples.");
     body ("Leveler: gleicht während der Wiedergabe leise und laute Passagen langsam aus. Die Anzeige nennt Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. "
-          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf LEVELER zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. Die Schwelle ist ein Abstand unter dem LUFS-Ziel; darunter wird die Verstärkung gehalten, ohne das Audio stummzuschalten. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
+          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf LEVELER zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS. Beispiel: −39 LUFS. Unterhalb hält der Leveler die bisherige Verstärkung, ohne das Audio stummzuschalten. Der Messpunkt liegt nach der Grundkorrektur; eine Änderung des Lautheitsziels verschiebt die Grenze mit. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
     body ("Messwert oben rechts in der Karte: die gemessene Lautheit des Ausgangs, integriert nach EBU R128, wie sie ein Loudness-Meter am Ende einer "
           "Passage anzeigt (ausreichend leise Abschnitte werden ausgeblendet). Die Messung beginnt bei jedem Wiedergabestart neu, ein Klick setzt sie sofort zurück. "
           "Orange heißt: innerhalb von ±1 LU um das Ziel. Erst nach einigen Sekunden Sprache ist der Wert aussagekräftig.");
@@ -462,6 +463,50 @@ void FineNodes::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
     repaint();
 }
 
+// The host keeps the original distance parameter for saved projects and automation.
+// The editor exposes its corresponding absolute LUFS threshold, increasing to the right.
+class LevelerThresholdAttachment final : private juce::Slider::Listener
+{
+public:
+    LevelerThresholdAttachment (juce::AudioProcessorValueTreeState& state, juce::Slider& control)
+        : slider (control), floor (*state.getParameter ("levelFloor")), target (*state.getParameter ("target")),
+          floorAttachment (floor, [this] (float) { refresh(); }, state.undoManager),
+          targetAttachment (target, [this] (float) { refresh(); }, nullptr)
+    {
+        slider.textFromValueFunction = [] (double value) { return juce::String (value, 2) + " LUFS"; };
+        slider.valueFromTextFunction = [&control] (const juce::String& text)
+            { return (double) stromtext::number (text, (float) control.getValue()); };
+        floorAttachment.sendInitialUpdate();
+        targetAttachment.sendInitialUpdate();
+        slider.updateText();
+        slider.addListener (this);
+    }
+    ~LevelerThresholdAttachment() override { slider.removeListener (this); }
+private:
+    float targetValue() const { return target.convertFrom0to1 (target.getValue()); }
+    void refresh()
+    {
+        const juce::ScopedValueSetter<bool> guard (ignoreCallbacks, true);
+        const auto range = floor.getNormalisableRange();
+        const double goal = targetValue();
+        slider.setRange (goal - range.end, goal - range.start, range.interval);
+        slider.setDoubleClickReturnValue (true, goal - floor.convertFrom0to1 (floor.getDefaultValue()));
+        slider.setValue (goal - floor.convertFrom0to1 (floor.getValue()), juce::sendNotificationSync);
+    }
+    void sliderValueChanged (juce::Slider*) override
+    {
+        if (! ignoreCallbacks)
+            floorAttachment.setValueAsPartOfGesture (targetValue() - (float) slider.getValue());
+    }
+    void sliderDragStarted (juce::Slider*) override { floorAttachment.beginGesture(); }
+    void sliderDragEnded (juce::Slider*) override { floorAttachment.endGesture(); }
+    juce::Slider& slider;
+    juce::RangedAudioParameter& floor;
+    juce::RangedAudioParameter& target;
+    bool ignoreCallbacks = false;
+    juce::ParameterAttachment floorAttachment, targetAttachment;
+};
+
 // Pegel details replace only the lower EQ controls; signal processing remains active.
 class LevelerPanel : public juce::Component, private juce::Timer
 {
@@ -469,7 +514,7 @@ public:
     explicit LevelerPanel (DoppelgangerProcessor& p, juce::Colour background, juce::Colour foreground) : proc (p), bg (background), fg (foreground)
     {
         const char* ids[] { "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" };
-        const char* names[] { "ANHEBEN BIS", "ABSENKEN BIS", "SCHWELLE U. ZIEL", "ANHEBEN ZEIT", "ABSENKEN ZEIT" };
+        const char* names[] { "ANHEBEN BIS", "ABSENKEN BIS", "NACHREGELN AB", "ANHEBEN ZEIT", "ABSENKEN ZEIT" };
         for (size_t i = 0; i < sliders.size(); ++i)
         {
             labels[i].setText (names[i], juce::dontSendNotification);
@@ -480,11 +525,14 @@ public:
             sliders[i].setSliderStyle (juce::Slider::LinearHorizontal);
             sliders[i].setTextBoxStyle (juce::Slider::TextBoxBelow, false, 100, 18);
             sliders[i].setTooltip (juce::String::fromUTF8 (i == 2
-                ? "Abstand unter dem LUFS-Ziel. Darunter wird die Regelung gehalten; das Audio bleibt offen."
+                ? "Ab dieser Lautheit regelt der Leveler weiter. Darunter hält er die bisherige Verstärkung; die Stimme bleibt hörbar. Gemessen nach der Grundkorrektur. Ein anderes Lautheitsziel verschiebt diese Grenze mit."
                 : i < 2 ? "Grenze bei voller Stärke. Der Leveler-Regler bestimmt die tatsächlich genutzten Bereiche."
                 : "Langsame Reaktion auf Lautheitsunterschiede. Keine Kompressor-Attackzeit."));
             addAndMakeVisible (sliders[i]);
-            attachments[i] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, ids[i], sliders[i]);
+            if (i == 2)
+                thresholdAttachment = std::make_unique<LevelerThresholdAttachment> (proc.apvts, sliders[i]);
+            else
+                attachments[i] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, ids[i], sliders[i]);
         }
         setName ("levelerDetailsPanel");
         setSize (632, 76);
@@ -516,8 +564,7 @@ public:
         const float strength = value ("leveler") * 0.01f;
         const bool active = value ("learnedLeveler") > 0.5f;
         juce::String status = active ? "Wirksam +" + juce::String (value ("levelUp") * strength, 1)
-            + " / -" + juce::String (value ("levelDown") * strength, 1) + " dB, Schwelle "
-            + juce::String (value ("target") - value ("levelFloor"), 1) + " LUFS"
+            + " / -" + juce::String (value ("levelDown") * strength, 1) + " dB"
             : juce::String::fromUTF8 ("Bestehende Einstellungen. Erneut LERNEN bestimmt die Pegelbereiche.");
         if (active)
             status += juce::String::fromUTF8 ("  ·  Grund ") + juce::String (proc.getEngine().meterStaticDb.load(), 1)
@@ -537,6 +584,7 @@ private:
     std::array<juce::Label, 5> labels;
     std::array<juce::Slider, 5> sliders;
     std::array<std::unique_ptr<APVTS::SliderAttachment>, 5> attachments;
+    std::unique_ptr<LevelerThresholdAttachment> thresholdAttachment;
 };
 
 DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcessorEditor (&p), proc (p)
