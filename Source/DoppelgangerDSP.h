@@ -1056,6 +1056,9 @@ struct EngineParams
     float deess = 0.25f;         // Staerke 0..1
     float deessFreqHz = 5500.0f; // ab hier wirkt der De-Esser
     bool deessListen = false;    // Differenz vor/nach De-Esser: tatsaechlich entfernte Anteile
+    float deessHighHz = 12000.0f; // obere Grenze des Erkennungsbereichs
+    bool deessAudition = false;  // Erkennungsbereich vor der Absenkung vorhoeren
+    bool deessNatural = false;   // alte Zustaende bleiben bei ihrer bisherigen Dosierung
     float leveler = 0.5f;        // 0..1 -> Regelbereich 0..+-10 dB
     float targetLufs = -23.0f;
     float takeLufs = -100.0f;    // learned per-channel equivalent after EQ; live channel count is added below
@@ -1115,7 +1118,7 @@ public:
         neutral[0] = neutral[1] = true;
         cur = 0; fading = false; bankQueued = false;
         lastLowcut = -1.0f;
-        lastDeessFreq = -1.0f;
+        lastDeessFreq = lastDeessHigh = -1.0f;
         reset();
     }
 
@@ -1135,15 +1138,16 @@ public:
             for (auto* s : { &ch.dh, &ch.dh2, &ch.dt, &ch.dl, &ch.dl2, &ch.ds, &ch.k1, &ch.k2, &ch.o1, &ch.o2, &ch.learnK1, &ch.learnK2 }) s->reset();
         }
         fading = false; fadePos = 0;
-        hiPow = fullPow = 0.0; deessGain = 1.0; shelfDb = 0.0; shelf = Biquad {};
+        hiPow = fullPow = broadPow = 0.0; deessGain = 1.0; shelfDb = 0.0; shelf = Biquad {};
         msK = outMs = 0.0;
         ride1 = ride2 = 0.0; levelerSpeech = false;
         staticDb = std::isfinite (desiredStaticDb()) ? desiredStaticDb() : 0.0;   // sofort richtig, kein Einschwingen
         gainStatic = std::pow (10.0, staticDb / 20.0);
         staticSnapPending = true;   // die Kanalzahl steht erst beim naechsten process() fest
         gainRide = 1.0;
-        guardGain = 1.0;
+        guardGain = monitorGuardGain = 1.0;
         listenMix = params.deessListen ? 1.0 : 0.0;
+        auditionMix = params.deessAudition ? 1.0 : 0.0;
         ctl = 0;
     }
 
@@ -1160,6 +1164,7 @@ public:
         }
         p.deess = finiteClamp (p.deess, 0, 1, 0.25f);
         p.deessFreqHz = finiteClamp (p.deessFreqHz, 3000, 10000, 5500);
+        p.deessHighHz = finiteClamp (p.deessHighHz, p.deessFreqHz + 500.0f, 20000, 12000);
         p.leveler = finiteClamp (p.leveler, 0, 1, 0.5f);
         p.targetLufs = finiteClamp (p.targetLufs, -30, -14, -23);
         p.takeLufs = finiteClamp (p.takeLufs, -100, 24, -100);
@@ -1198,9 +1203,10 @@ public:
                 lc[1] = highPass (fs, p.lowcutHz, 1.3066);
             }
         }
-        if (p.deessFreqHz != lastDeessFreq)
+        if (p.deessFreqHz != lastDeessFreq || p.deessHighHz != lastDeessHigh)
         {
             lastDeessFreq = p.deessFreqHz;
+            lastDeessHigh = p.deessHighHz;
             // Erkennung: Zischband (Butterworth-Hochpass 4. Ordnung ab der Frequenz, oben bei 12 kHz begrenzt)
             // gegen den tiefen Stimmbereich (Tiefpass 4. Ordnung). Vokale haben unten viel mehr Energie als oben,
             // Zischlaute umgekehrt. So reagiert der De-Esser auf S, Z, Sch und scharfe T, nicht auf helle Vokale.
@@ -1208,7 +1214,7 @@ public:
             const double fLo = std::min (3000.0, 0.55 * fHi);
             deessHp = highPass (fs, fHi, 0.5412);
             deessHp2 = highPass (fs, fHi, 1.3066);
-            deessTop = lowPass (fs, std::min (12000.0, 0.45 * fs), 0.7071);
+            deessTop = lowPass (fs, std::min ((double) p.deessHighHz, 0.45 * fs), 0.7071);
             deessLow = lowPass (fs, fLo, 0.5412);
             deessLow2 = lowPass (fs, fLo, 1.3066);
             shelfDb = 1.0;   // Shelf beim naechsten Takt neu berechnen
@@ -1234,7 +1240,8 @@ public:
         for (auto& ch : chans) { ch.learnK1.reset(); ch.learnK2.reset(); }
     }
 
-    void process (float* const* io, int numCh, int n, float* tap, double* learnPower = nullptr)
+    void process (float* const* io, int numCh, int n, float* tap, double* learnPower = nullptr,
+                  float* deesserTap = nullptr, float* deesserTapRight = nullptr)
     {
         numCh = std::min (numCh, kMaxCh);
         if (numCh <= 0 || n <= 0) return;
@@ -1260,8 +1267,10 @@ public:
         const double dAmt = params.deessOn ? std::clamp ((double) params.deess, 0.0, 1.0) : 0.0;
         // Schwelle: Zischband gegen tiefen Stimmbereich. Vokale liegen bei etwa -20 dB und tiefer, Zischlaute darueber.
         const double dThr = kDeessThr0 - kDeessThrPerAmt * dAmt;
-        const double dMax = kDeessMax0 + kDeessMaxPerAmt * dAmt;
+        const double dMax = params.deessNatural ? (kDeessMax0 + kDeessMaxPerAmt) * dAmt
+                                              : kDeessMax0 + kDeessMaxPerAmt * dAmt;
         const double dSlope = kDeessSlope;
+        const double minNaturalGain = std::pow (10.0, -dMax / 20.0);
         double minDeessGain = 1, peak = 0, minGuardGain = 1;
 
         for (int i = 0; i < n; ++i)
@@ -1271,7 +1280,7 @@ public:
             if (++ctl >= 16) ctl = 0;
 
             double y[kMaxCh] = {}, hi[kMaxCh] = {};
-            double tapSum = 0, tapPower = 0, hiP = 0, fullP = 0;
+            double tapSum = 0, tapPower = 0, hiP = 0, fullP = 0, broadP = 0;
             const double a = fading ? (double) fadePos / fadeLen : 0.0;
             for (int c = 0; c < numCh; ++c)
             {
@@ -1298,7 +1307,10 @@ public:
                 const double lo = ch.dl2.process (deessLow2, ch.dl.process (deessLow, e));
                 hiP += hi[c] * hi[c];
                 fullP += lo * lo;   // tiefer Stimmbereich als Vergleich
+                broadP += e * e;
             }
+            if (deesserTap != nullptr) deesserTap[i] = (float) y[0];
+            if (deesserTapRight != nullptr) deesserTapRight[i] = (float) y[numCh > 1 ? 1 : 0];
             fineEq.advance();
             if (tap != nullptr) tap[i] = (float) (tapSum * invCh);
             if (learnPower != nullptr) learnPower[i] = tapPower;
@@ -1308,14 +1320,22 @@ public:
             hiP *= invCh; fullP *= invCh;
             hiPow += (hiP > hiPow ? detAtt : detRel) * (hiP - hiPow);
             fullPow += (fullP > fullPow ? detAtt : detRel) * (fullP - fullPow);
+            broadP *= invCh;
+            broadPow += (broadP > broadPow ? detAtt : detRel) * (broadP - broadPow);
             double targetGain = 1.0;
             if (dAmt > 0.0 && hiPow > 1e-8)   // unter etwa -80 dBFS im Zischband: Stille, nichts tun
             {
                 const double ratioDb = 10.0 * std::log10 (hiPow / (fullPow + 1e-20));
+                // Relative low-band comparison alone can trigger on filter leakage
+                // outside the selected band. Require meaningful in-band energy too.
+                const double focus = params.deessNatural ? std::clamp ((hiPow / (broadPow + 1e-20) - 0.02) / 0.08, 0.0, 1.0) : 1.0;
                 if (ratioDb > dThr)
-                    targetGain = std::pow (10.0, -std::min (dMax, (ratioDb - dThr) * dSlope) / 20.0);
+                    targetGain = std::pow (10.0, -std::min (dMax, (ratioDb - dThr) * dSlope) * focus / 20.0);
             }
             deessGain += (targetGain < deessGain ? envAtt : envRel) * (targetGain - deessGain);
+            // A reduced maximum must take effect even while a previous stronger
+            // reduction is releasing. Legacy sessions keep their old envelope.
+            if (params.deessNatural) deessGain = std::max (deessGain, minNaturalGain);
             minDeessGain = std::min (minDeessGain, deessGain);
             if (ctl == 0)
             {
@@ -1329,8 +1349,9 @@ public:
             }
 
             listenMix += std::clamp ((params.deessListen ? 1.0 : 0.0) - listenMix, -listenStep, listenStep);
+            auditionMix += std::clamp ((params.deessAudition ? 1.0 : 0.0) - auditionMix, -listenStep, listenStep);
             const double gStatic = gainStatic;
-            double kpIn = 0, kpOut = 0, outs[kMaxCh] = {};
+            double kpIn = 0, kpOut = 0, outs[kMaxCh] = {}, normalOuts[kMaxCh] = {};
             for (int c = 0; c < numCh; ++c)
             {
                 auto& ch = chans[(size_t) c];
@@ -1338,27 +1359,43 @@ public:
                 // Listen monitors the actual sample difference, not the detector high-pass.
                 // Both paths use the same gain/leveler, and metering follows the heard output.
                 const double removed = y[c] - d;
-                const double v = (d + listenMix * (removed - d)) * gStatic;
+                const double normal = d + listenMix * (removed - d);
+                // Band audition needs monitoring gain: it contains only a small
+                // fraction of speech energy. This never changes detection/processing.
+                constexpr double auditionBoost = 7.943282347; // +18 dB
+                const double preview = hi[c] * auditionBoost;
+                const double v = (auditionMix >= 1 ? preview : auditionMix > 0 ? normal + auditionMix * (preview - normal) : normal) * gStatic;
                 // Messung fuer den Leveler: nach der Grundverstaerkung, vor dem Leveler
                 const double k = ch.k2.process (kHp, ch.k1.process (kShelf, d * gStatic));
                 kpIn += k * k;
                 outs[c] = v * gainRide;
+                normalOuts[c] = d * gStatic * gainRide;
             }
             // Spitzenschutz (Autopilot): latenzfrei, greift nur, wenn eine Spitze die Grenze wirklich ueberschreitet.
             // Sofort auf die noetige Absenkung, danach in 80 ms zurueck. Beide Kanaele gekoppelt (kein Wandern im Stereobild).
             if (params.peakGuard)
             {
                 double p = 0;
-                for (int c = 0; c < numCh; ++c) p = std::max (p, std::abs (outs[c]));
+                for (int c = 0; c < numCh; ++c) p = std::max (p, std::abs (normalOuts[c]));
                 guardGain += guardRel * (1.0 - guardGain);
                 if (p * guardGain > guardCeiling) guardGain = guardCeiling / p;
                 minGuardGain = std::min (minGuardGain, guardGain);
             }
             else guardGain = 1.0;
+            // Separate protection for the amplified preview. Listening must not
+            // leave gain reduction behind in the normal output when switched off.
+            if (auditionMix > 0)
+            {
+                double previewPeak = 0;
+                for (int c = 0; c < numCh; ++c) previewPeak = std::max (previewPeak, std::abs (outs[c] * guardGain));
+                monitorGuardGain += guardRel * (1.0 - monitorGuardGain);
+                if (previewPeak * monitorGuardGain > guardCeiling) monitorGuardGain = guardCeiling / previewPeak;
+            }
+            else monitorGuardGain = 1.0;
             for (int c = 0; c < numCh; ++c)
             {
                 auto& ch = chans[(size_t) c];
-                const double o = outs[c] * guardGain;
+                const double o = outs[c] * guardGain * monitorGuardGain;
                 const double ko = ch.o2.process (kHp, ch.o1.process (kShelf, o));
                 kpOut += ko * ko;
                 io[c][i] = (float) o;
@@ -1520,7 +1557,7 @@ private:
     std::array<Chan, kMaxCh> chans;
     Biquad lc[2], kShelf, kHp, deessHp, deessHp2, deessTop, deessLow, deessLow2, shelf;
     bool lcOn = true;
-    float lastLowcut = -1.0f, lastDeessFreq = -1.0f;
+    float lastLowcut = -1.0f, lastDeessFreq = -1.0f, lastDeessHigh = -1.0f;
     std::array<std::array<Biquad, kBands>, 2> bank {};
     int cur = 0;
     bool fading = false, bankQueued = false;
@@ -1529,12 +1566,12 @@ private:
     int fadePos = 0, fadeLen = 1440;
 
     double detAtt = 0, detRel = 0;
-    double envAtt = 0, envRel = 0, hiPow = 0, fullPow = 0, deessGain = 1, shelfDb = 0;
+    double envAtt = 0, envRel = 0, hiPow = 0, fullPow = 0, broadPow = 0, deessGain = 1, shelfDb = 0;
     double loudCoef = 0, msK = 0, outMs = 0;
     bool levelerSpeech = false;
     double staticDb = 0, ride1 = 0, ride2 = 0, gainRide = 1;
-    double listenMix = 0, listenStep = 1;
-    double guardGain = 1, guardRel = 0, guardCeiling = 0.891;
+    double listenMix = 0, auditionMix = 0, listenStep = 1;
+    double guardGain = 1, monitorGuardGain = 1, guardRel = 0, guardCeiling = 0.891;
     double gainStatic = 1, staticCoef = 0, rideOffCoef = 0, rideUpCoef = 0, rideDownCoef = 0, rideSmoothCoef = 0;
     int ctl = 0;
 };
@@ -1701,6 +1738,7 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
     p.peakGuard = true;
     const int numCh = audio.channels();
     if (audio.size() < (size_t) (2.0 * fs) || (audio.stereo() && audio.right.size() != audio.size())) return r;
+    p.deessAudition = false;
     p.deessListen = false;   // p.lowcutHz bleibt: der aktuelle Lowcut wirkt auf den ungefilterten Mitschnitt
     // The processor supplies its actual learned gain reference, which may cover more audio than the bounded
     // capture. Re-estimating it from the capture would certify a different gain than the live engine uses.
@@ -1718,7 +1756,8 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
     std::vector<float> out[2] = { std::vector<float> (audio.size()), std::vector<float> (numCh > 1 ? audio.size() : 0) };
     auto engine = std::make_unique<Engine>();
     // Der Leveler gleicht einen Teil jeder Pegelaenderung wieder aus. Deshalb wird die Wirkung der Nachkorrektur
-    // gemessen (Sekantenverfahren) statt angenommen; nach zwei bis vier Durchlaeufen sitzt das Ziel auf 0,03 LU.
+    // gemessen (Sekantenverfahren) statt angenommen; angestrebt sind 0,03 LU.
+    // Diskrete Messschwellen koennen die Zahl der mitgezaehlten Fenster sprunghaft aendern.
     float prevCalib = 0.0f, prevErr = 0.0f;
     constexpr int kPasses = 6;
     for (int pass = 0; pass < kPasses; ++pass)
@@ -1903,7 +1942,7 @@ struct Voicing
 inline std::vector<float> render (const std::vector<float>& x, double fs, EngineParams p,
                                   const std::array<Biquad, kBands>& bank, const std::atomic<bool>* cancel)
 {
-    p.leveler = 0.0f; p.takeLufs = -100.0f; p.calibDb = 0.0f; p.peakGuard = false; p.deessListen = false;
+    p.leveler = 0.0f; p.takeLufs = -100.0f; p.calibDb = 0.0f; p.peakGuard = false; p.deessListen = false; p.deessAudition = false;
     auto e = std::make_unique<Engine>();
     e->prepare (fs); e->setParams (p); e->setBank (bank); e->reset();
     std::vector<float> y = x;
@@ -1933,7 +1972,8 @@ inline DeesserChoice chooseDeesser (const std::vector<float>& audio, double fs, 
     r.reason = DeesserChoice::kTooFewSibilants;
     if (nf < 50) return r;
 
-    const double top = std::min (12000.0, 0.45 * fs);
+    const double top = std::min ((double) finiteClamp (base.deessHighHz, finiteClamp (base.deessFreqHz, 3000, 10000, 5500) + 500.0f, 20000, 12000), 0.45 * fs);
+    if (top < 4500.0) return r;
     std::vector<double> level ((size_t) nf), ratio ((size_t) nf), flat ((size_t) nf), power;
     detail::Voicing voicing; voicing.prepare (fs);
     auto flatness = [&] (double loHz, double hiHz)
@@ -2018,7 +2058,7 @@ inline DeesserChoice chooseDeesser (const std::vector<float>& audio, double fs, 
         if (const double d = smoothAt (hz); d > peakDb) { peakDb = d; peakHz = hz; }
     double edge = peakHz;
     while (edge > 3000.0 && smoothAt (edge / 1.03) >= peakDb - 3.0) edge /= 1.03;   // Beginn der Hauptenergie
-    r.freqHz = std::clamp (std::round ((float) edge / 100.0f) * 100.0f, kDeessMinFreq, std::min (kDeessMaxFreq, (float) (0.4 * fs)));
+    r.freqHz = std::clamp (std::round ((float) edge / 100.0f) * 100.0f, kDeessMinFreq, std::min ({ kDeessMaxFreq, (float) (0.4 * fs), (float) top - 500.0f }));
 
     // Schaerfe: Zischband (ab der Frequenz) der lauten Haelfte der Zischlaute gegen den mittleren Vokalpegel
     const double fHi = r.freqHz;
@@ -2055,23 +2095,49 @@ inline DeesserChoice chooseDeesser (const std::vector<float>& audio, double fs, 
         r.decision = DeesserChoice::kNotNeeded; r.amount = 0.0f; r.reason = DeesserChoice::kOk;
         return r;
     }
-    // Kleinste Staerke, die das Ziel erreicht, ohne Vokale anzutasten
-    bool any = false;
-    for (float a : { 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.35f, 0.4f, 0.5f, 0.6f })
+    // A single absolute spectral target cannot distinguish microphone colour from
+    // voice/take differences. The natural mode corrects half the measured excess,
+    // keeping automatic de-essing moderate; manual strength remains fully available.
+    const double goal = base.deessNatural ? 0.5 * (m0.sharp + kDeessTargetDb) : kDeessTargetDb;
+    auto costOf = [&] (const Measure& m)
+    { return m0.vowelHi > 0 ? -10.0 * std::log10 ((m.vowelHi + 1e-30) / m0.vowelHi) : 0.0; };
+    auto accept = [&] (float strength, const Measure& m)
     {
+        r.amount = strength; r.sharpnessAfterDb = (float) m.sharp;
+        r.sibilantReductionDb = (float) (m0.sibHi > 0 ? -10.0 * std::log10 ((m.sibHi + 1e-30) / m0.sibHi) : 0.0);
+        r.vowelCostDb = (float) costOf (m);
+    };
+    bool any = false; float previous = 0;
+    for (float a : { 0.01f, 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.35f, 0.4f, 0.5f, 0.6f })
+    {
+        if (! base.deessNatural && a < .05f) continue;
         if (a > kDeessMaxAmount + 1e-6f) break;
         EngineParams p = base; p.deessOn = true; p.deess = a; p.deessFreqHz = r.freqHz;
         const auto y = detail::render (audio, fs, p, bank, cancel);
         if (y.empty()) return {};
         const Measure m = measure (y);
-        const double vowelCost = m0.vowelHi > 0 ? -10.0 * std::log10 ((m.vowelHi + 1e-30) / m0.vowelHi) : 0.0;
-        if (vowelCost > kDeessMaxVowelCostDb) break;   // ab hier wuerde der De-Esser Vokale mitnehmen
-        any = true;
-        r.amount = a;
-        r.sharpnessAfterDb = (float) m.sharp;
-        r.sibilantReductionDb = (float) (m0.sibHi > 0 ? -10.0 * std::log10 ((m.sibHi + 1e-30) / m0.sibHi) : 0.0);
-        r.vowelCostDb = (float) vowelCost;
-        if (m.sharp <= kDeessTargetDb) break;
+        if (costOf (m) > kDeessMaxVowelCostDb) break;
+        any = true; accept (a, m);
+        if (m.sharp <= goal)
+        {
+            if (base.deessNatural)
+            {
+                // Match the host's whole-percent resolution without many full renders.
+                int low = (int) std::lround (previous * 100) + 1, high = (int) std::lround (a * 100);
+                while (low < high)
+                {
+                    const int mid = (low + high) / 2; p.deess = mid * .01f;
+                    const auto trial = detail::render (audio, fs, p, bank, cancel);
+                    if (trial.empty()) return {};
+                    const auto measured = measure (trial);
+                    if (costOf (measured) > kDeessMaxVowelCostDb) break;
+                    if (measured.sharp <= goal) { high = mid; accept (p.deess, measured); }
+                    else low = mid + 1;
+                }
+            }
+            break;
+        }
+        previous = a;
     }
     if (! any) { r.decision = DeesserChoice::kInsufficient; r.reason = DeesserChoice::kVowelsAffected; r.amount = 0.0f; return r; }
     r.decision = DeesserChoice::kApplied; r.reason = DeesserChoice::kOk;

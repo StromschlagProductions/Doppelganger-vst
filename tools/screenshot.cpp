@@ -114,7 +114,7 @@ private:
                 auto openDetails = [] (auto&& self, juce::Component& c) -> bool
                 {
                     if (auto* b = dynamic_cast<juce::TextButton*> (&c))
-                        if (b->getButtonText() == "LEVELER...") { b->triggerClick(); return true; }
+                        if (b->getName() == "levelerDetails") { b->triggerClick(); return true; }
                     for (auto* child : c.getChildren()) if (self (self, *child)) return true;
                     return false;
                 };

@@ -96,6 +96,8 @@ private:
     float value = -100.0f, secs = 0.0f, goal = -23.0f;
 };
 
+class DeesserStrengthAttachment;
+
 class DoppelgangerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -111,6 +113,7 @@ private:
     void timerCallback() override;
     void applyTheme();
     void updateLearnButton();
+    void showLevelerDetails (bool);
     static Theme darkTheme();
     static Theme lightTheme();
 
@@ -132,7 +135,9 @@ private:
         std::unique_ptr<APVTS::SliderAttachment> attachment;
     };
     void setupKnob (Knob&, const juce::String& paramId, const juce::String& title, const juce::String& tip, double resetValue);
-    Knob amountKnob, lowcutKnob, deessKnob, deessFreqKnob, levelerKnob, targetKnob;
+    Knob amountKnob, lowcutKnob, deessKnob, levelerKnob, targetKnob;
+    std::unique_ptr<juce::Component> deesserRange;
+    std::unique_ptr<DeesserStrengthAttachment> deesserStrength;
 
     struct FineBand
     {
@@ -146,13 +151,14 @@ private:
     FineNodes fineNodes { proc.apvts };
     IntegratedLoudness intLoudness;
 
-    juce::TextButton levelerDetailsButton { "LEVELER..." };
-    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton, autoButton { "AUTO" };
-    std::unique_ptr<APVTS::ButtonAttachment> autoAtt;
+    juce::TextButton levelerDetailsButton { "LEVELER" }, levelerBackButton;
+    std::unique_ptr<juce::Component> levelerPanel;
+    bool showingLevelerDetails = false;
+    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, deessAuditionButton, themeButton, helpButton;
     juce::String autoLine, autoTip;   // Autopilot: Pruefergebnis (eine Zeile) und ausfuehrlicher Bericht
     int autoState = 0;                // 0 neutral, 1 alles geprueft, 2 Hinweis/Warnung
     void updateAutopilotReport();
-    std::unique_ptr<APVTS::ButtonAttachment> deessOnAtt, deessListenAtt;
+    std::unique_ptr<APVTS::ButtonAttachment> deessOnAtt, deessListenAtt, deessAuditionAtt;
     juce::ComboBox registerBox;
     std::unique_ptr<APVTS::ComboBoxAttachment> registerAtt;
     HelpPanel helpScroll;

@@ -85,8 +85,8 @@ public:
     dop::Engine& getEngine() { return engine; }
 
     // Live-Spektrum von Eingang und Ausgang (nur Message-Thread). Liefert true, wenn Signal anliegt;
-    // die Kurven sind in dB (Mittel von 100-8000 Hz = 0) auf dem Referenzgitter.
-    bool getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurve& outDb);
+    // Eingang/Ausgang in dB (Mittel 100-8000 Hz = 0); optionales De-Esser-Farbband: Hinweise 0..1.
+    bool getLiveSpectrum (dop::GridCurve& inDb, dop::GridCurve& outDb, dop::GridCurve* deesserDb = nullptr);
     void setLiveSpectrumEnabled (bool enabled);
     double getAnalysisSampleRate() const { const juce::ScopedLock guard (stateLock); return currentFs; }
     juce::var getUiProperty (const juce::Identifier&, const juce::var& fallback) const;
@@ -194,6 +194,9 @@ private:
     std::atomic<float>* pDeessOn = nullptr;
     std::atomic<float>* pDeessFreq = nullptr;
     std::atomic<float>* pDeessListen = nullptr;
+    std::atomic<float>* pDeessHigh = nullptr;
+    std::atomic<float>* pDeessAudition = nullptr;
+    std::atomic<float>* pDeessNatural = nullptr;
     std::atomic<float>* pFineOn = nullptr;
     std::array<std::atomic<float>*, dop::kFineBands> pFineHz {}, pFineDb {}, pFineQ {};
     std::array<float, 3 * dop::kFineBands + 1> lastFineSnap {};   // Stand, bei dem die Lautheit zuletzt berechnet wurde
