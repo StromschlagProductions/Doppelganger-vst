@@ -758,6 +758,7 @@ void learningUiCompatibility()
         auto p = std::make_unique<DoppelgangerProcessor>();
         auto set = [&] (const char* id, float v)
         { auto* param = p->apvts.getParameter (id); param->setValueNotifyingHost (param->convertTo0to1 (v)); };
+        set ("autopilot", 0); set ("fineOn", 1); set ("fineDb3", -2.5f);
         set ("learnedLeveler", learned ? 1 : 0); set ("leveler", 50); set ("amount", 67);
         set ("levelUp", 2.75f); set ("levelDownTime", 1.1f);
         std::vector<float> before;
@@ -765,13 +766,11 @@ void learningUiCompatibility()
         std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
         size_t index = 0;
         for (auto* param : p->getParameters()) CHECK (param->getValue() == before[index++]);
-        auto* setup = dynamic_cast<juce::Button*> (findNamed (*editor, "automaticSetup"));
+        CHECK (findNamed (*editor, "automaticSetup") == nullptr);
         auto* learn = dynamic_cast<juce::Button*> (findNamed (*editor, "learnProfile"));
         auto* tone = dynamic_cast<juce::Slider*> (findNamed (*editor, "toneMatch"));
         auto* balance = dynamic_cast<juce::Slider*> (findNamed (*editor, "levelBalance"));
-        CHECK (setup && learn && tone && balance);
-        CHECK (setup->getParentComponent() == learn->getParentComponent());
-        CHECK (setup->getBottom() <= learn->getY()); // shared setup belongs to learning, above both sections
+        CHECK (learn && tone && balance);
         CHECK (tone->getTextFromValue (67).contains ("%"));
         CHECK (balance->getTextFromValue (50) == "Normal");
         bool displayed = false;
@@ -788,6 +787,37 @@ void learningUiCompatibility()
             auto* hostParam = p->apvts.getParameter ("leveler");
             CHECK (std::abs (hostParam->getValueForText (hostParam->getCurrentValueAsText()) - hostParam->getValue()) < .001f);
         }
+        auto* details = dynamic_cast<juce::Button*> (findNamed (*editor, "levelerDetails"));
+        auto* back = dynamic_cast<juce::Button*> (findNamed (*editor, "closeLevelerDetails"));
+        auto* eq = dynamic_cast<juce::Button*> (findNamed (*editor, "fineEqToggle"));
+        auto* panel = findNamed (*editor, "levelerDetailsPanel");
+        CHECK (details && back && eq && panel);
+        CHECK (! panel->isVisible() && ! back->isVisible() && eq->isVisible());
+        before.clear();
+        for (auto* param : p->getParameters()) before.push_back (param->getValue());
+        const int modalCount = juce::Component::getNumCurrentlyModalComponents();
+        for (int repeat = 0; repeat < 3; ++repeat)
+        {
+            details->onClick();
+            CHECK (panel->isVisible() && back->isVisible() && ! eq->isVisible());
+            CHECK (panel->getParentComponent() == eq->getParentComponent());
+            CHECK (! panel->isOnDesktop());
+            CHECK (panel->getY() >= 450 && panel->getBottom() <= 558);
+            CHECK (juce::Component::getNumCurrentlyModalComponents() == modalCount);
+            auto* up = dynamic_cast<juce::Slider*> (findNamed (*panel, "levelUp"));
+            CHECK (up && up->isEnabled() == learned);
+            index = 0;
+            for (auto* param : p->getParameters()) CHECK (param->getValue() == before[index++]);
+            back->onClick();
+            CHECK (! panel->isVisible() && ! back->isVisible() && eq->isVisible());
+            CHECK (p->apvts.getRawParameterValue ("fineOn")->load() > .5f);
+            CHECK (std::abs (p->apvts.getRawParameterValue ("fineDb3")->load() + 2.5f) < .001f);
+        }
+        // Explicit LERNEN enables the joint workflow even for an old/manual project.
+        learn->onClick();
+        CHECK (p->isLearning() && p->isAutopilotOn());
+        p->cancelLearning();
+        details->onClick(); // destroying an editor with the inline panel open must also be safe
         editor.reset();
         CHECK (p->apvts.getRawParameterValue ("learnedLeveler")->load() == (learned ? 1 : 0));
     }

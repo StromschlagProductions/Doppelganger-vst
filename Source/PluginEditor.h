@@ -111,6 +111,7 @@ private:
     void timerCallback() override;
     void applyTheme();
     void updateLearnButton();
+    void showLevelerDetails (bool);
     static Theme darkTheme();
     static Theme lightTheme();
 
@@ -146,9 +147,10 @@ private:
     FineNodes fineNodes { proc.apvts };
     IntegratedLoudness intLoudness;
 
-    juce::TextButton levelerDetailsButton { "PEGELAUSGL." };
-    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton, autoButton { "AUTO EINRICHTEN" };
-    std::unique_ptr<APVTS::ButtonAttachment> autoAtt;
+    juce::TextButton levelerDetailsButton { "PEGELAUSGL." }, levelerBackButton;
+    std::unique_ptr<juce::Component> levelerPanel;
+    bool showingLevelerDetails = false;
+    juce::TextButton learnButton, forgetButton, deessOnButton, deessListenButton, themeButton, helpButton;
     juce::String autoLine, autoTip;   // Autopilot: Pruefergebnis (eine Zeile) und ausfuehrlicher Bericht
     int autoState = 0;                // 0 neutral, 1 alles geprueft, 2 Hinweis/Warnung
     void updateAutopilotReport();

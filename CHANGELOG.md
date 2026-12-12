@@ -2,9 +2,10 @@
 
 ## 2.6 – in Entwicklung
 
-- AUTO EINRICHTEN gehört sichtbar zu LERNEN und richtet Klang und Pegel gemeinsam ein. Die Klangkorrektur heißt KLANGMATCH; ihr Prozentwert betrifft nur den Klang.
+- LERNEN richtet Klang und Pegel gemeinsam ein, ohne zusätzlichen Auto-Schalter. Die Klangkorrektur heißt KLANGMATCH; ihr Prozentwert betrifft nur den Klang.
 - PEGELAUSGL. zeigt die Stärke als Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln, nicht die gelernte Grundkorrektur.
-- Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; die Audioverarbeitung ist unverändert.
+- Die Pegel-Details ersetzen vorübergehend die fünf unteren EQ-Bänder; ZURÜCK stellt deren Regler wieder dar, ohne ihre Wirkung zu ändern. Kein überlagerndes Fenster.
+- Der zusätzliche Schalter „Gelernte Regelung“ entfällt in der Oberfläche. Alte Projekte und Automationen bleiben erhalten; erst ausdrückliches LERNEN aktiviert die gemeinsame Einrichtung. Der DSP ist unverändert.
 - Lernknöpfe, Hilfe, Tooltips und Dokumentation sind entsprechend überarbeitet. GUI-Regressionen prüfen die unveränderten Projektwerte und die Zuordnung der Regler.
 
 [Release-Hinweise](docs/releases/2.6.md)
