@@ -1064,7 +1064,9 @@ struct EngineParams
     float takeLufs = -100.0f;    // learned per-channel equivalent after EQ; live channel count is added below
     float rideOffsetDb = -2.5f;  // typischer Sprechpegel relativ zur integrierten Lautheit (gelernt)
     float calibDb = 0.0f;        // Autopilot: nachgemessene Korrektur der Grundverstaerkung (EQ, De-Esser, Leveler), +-6 dB
-    bool peakGuard = false;      // Autopilot: Spitzenschutz bei kPeakCeilingDb
+    bool peakGuard = false;      // optionaler Spitzenschutz bei kPeakCeilingDb
+    bool preparation = false;    // false: gespeicherter Signalweg bis 2.6
+    float trimCeilingDb = 40.0f;  // gemessene Obergrenze der festen Verstaerkung
 };
 
 class Engine
@@ -1103,6 +1105,7 @@ public:
         hopLen = std::max (1, (int) std::lround (0.1 * fs));
         clearIntegrated();
         loudCoef = 1.0 - std::exp (-1.0 / (0.4 * fs));
+        activityCoef = 1.0 - std::exp (-1.0 / (0.04 * fs));
         envAtt = 1.0 - std::exp (-1.0 / (0.0005 * fs));
         envRel = 1.0 - std::exp (-1.0 / (kDeessRelease * fs));
         detAtt = 1.0 - std::exp (-1.0 / (0.001 * fs));
@@ -1110,8 +1113,8 @@ public:
         const double dt = 16.0 / fs;
         staticCoef = 1.0 - std::exp (-dt / 0.05);
         rideOffCoef = 1.0 - std::exp (-dt / 0.5);
-        rideUpCoef = 1.0 - std::exp (-dt / (params.learnedLeveler ? params.levelerSettings.upSeconds : 1.5));
-        rideDownCoef = 1.0 - std::exp (-dt / (params.learnedLeveler ? params.levelerSettings.downSeconds : 0.8));
+        rideUpCoef = 1.0 - std::exp (-dt / ((params.learnedLeveler || params.preparation) ? params.levelerSettings.upSeconds : 1.5));
+        rideDownCoef = 1.0 - std::exp (-dt / ((params.learnedLeveler || params.preparation) ? params.levelerSettings.downSeconds : 0.8));
         rideSmoothCoef = 1.0 - std::exp (-dt / 0.3);
         guardRel = 1.0 - std::exp (-1.0 / (0.08 * fs));
         guardCeiling = std::pow (10.0, kPeakCeilingDb / 20.0);
@@ -1139,7 +1142,7 @@ public:
         }
         fading = false; fadePos = 0;
         hiPow = fullPow = broadPow = 0.0; deessGain = 1.0; shelfDb = 0.0; shelf = Biquad {};
-        msK = outMs = 0.0;
+        msK = activityMsK = outMs = 0.0; activeSeconds = 0;
         ride1 = ride2 = 0.0; levelerSpeech = false;
         staticDb = std::isfinite (desiredStaticDb()) ? desiredStaticDb() : 0.0;   // sofort richtig, kein Einschwingen
         gainStatic = std::pow (10.0, staticDb / 20.0);
@@ -1170,17 +1173,18 @@ public:
         p.takeLufs = finiteClamp (p.takeLufs, -100, 24, -100);
         p.rideOffsetDb = finiteClamp (p.rideOffsetDb, -8, 0, -2.5f);
         p.calibDb = finiteClamp (p.calibDb, -kMaxCalibDb, kMaxCalibDb, 0);
+        p.trimCeilingDb = finiteClamp (p.trimCeilingDb, -40, 40, 0);
         p.levelerSettings.upDb = finiteClamp (p.levelerSettings.upDb, 0, 10, 3);
         p.levelerSettings.downDb = finiteClamp (p.levelerSettings.downDb, 0, 10, 4);
         p.levelerSettings.floorBelowTargetDb = finiteClamp (p.levelerSettings.floorBelowTargetDb, 6, 40, 16);
         p.levelerSettings.upSeconds = finiteClamp (p.levelerSettings.upSeconds, 0.5f, 4, 1.5f);
         p.levelerSettings.downSeconds = finiteClamp (p.levelerSettings.downSeconds, 0.3f, 3, 0.8f);
-        if (p.learnedLeveler != params.learnedLeveler || p.levelerSettings.upSeconds != params.levelerSettings.upSeconds
+        if (p.learnedLeveler != params.learnedLeveler || p.preparation != params.preparation || p.levelerSettings.upSeconds != params.levelerSettings.upSeconds
             || p.levelerSettings.downSeconds != params.levelerSettings.downSeconds)
         {
             const double dt = 16.0 / fs;
-            rideUpCoef = 1.0 - std::exp (-dt / (p.learnedLeveler ? p.levelerSettings.upSeconds : 1.5));
-            rideDownCoef = 1.0 - std::exp (-dt / (p.learnedLeveler ? p.levelerSettings.downSeconds : 0.8));
+            rideUpCoef = 1.0 - std::exp (-dt / ((p.learnedLeveler || p.preparation) ? p.levelerSettings.upSeconds : 1.5));
+            rideDownCoef = 1.0 - std::exp (-dt / ((p.learnedLeveler || p.preparation) ? p.levelerSettings.downSeconds : 0.8));
         }
         // Feinabstimmung: Koeffizienten nur bei Aenderung neu rechnen
         const bool fineChanged = fineDirty || p.fineOn != params.fineOn || p.fineHz != params.fineHz
@@ -1249,7 +1253,7 @@ public:
         {
             activeChannels = numCh;
             channelLoudnessDb = 10.0 * std::log10 ((double) numCh);
-            msK = outMs = 0.0;
+            msK = activityMsK = outMs = 0.0; activeSeconds = 0;
             clearIntegrated();
         }
         if (staticSnapPending)
@@ -1261,7 +1265,7 @@ public:
             gainStatic = std::pow (10.0, staticDb / 20.0);
         }
         if (intResetRequest.exchange (false)) clearIntegrated();
-        if (levelerResetRequest.exchange (false)) { ride1 = ride2 = 0.0; gainRide = 1.0; msK = 0.0; levelerSpeech = false; }
+        if (levelerResetRequest.exchange (false)) { ride1 = ride2 = 0.0; gainRide = 1.0; msK = activityMsK = activeSeconds = 0.0; levelerSpeech = false; }
         const double invCh = 1.0 / numCh;
         // De-Esser: Schwelle (Anteil der Hoehen ueber der Frequenz an der Gesamtleistung) und maximale Absenkung
         const double dAmt = params.deessOn ? std::clamp ((double) params.deess, 0.0, 1.0) : 0.0;
@@ -1403,6 +1407,7 @@ public:
             }
             // BS.1770: L/R energies add, independently of their phase/correlation.
             msK += loudCoef * (kpIn - msK);
+            activityMsK += activityCoef * (kpIn - activityMsK);
             outMs += loudCoef * (kpOut - outMs);
             hopAcc += kpOut;
             if (++hopPos >= hopLen) { integrateHop (hopAcc / hopLen); hopAcc = 0.0; hopPos = 0; }
@@ -1489,7 +1494,8 @@ private:
     double desiredStaticDb() const
     {
         if (params.takeLufs <= -99.0f) return 0.0;
-        return std::clamp ((double) params.targetLufs - params.takeLufs - channelLoudnessDb + params.calibDb, -kMaxStaticDb, kMaxStaticDb);
+        const double wanted = std::clamp ((double) params.targetLufs - params.takeLufs - channelLoudnessDb + params.calibDb, -kMaxStaticDb, kMaxStaticDb);
+        return params.preparation ? std::min (wanted, (double) params.trimCeilingDb) : wanted;
     }
 
     // Steuertakt alle 16 Samples: Grundverstaerkung und Leveler
@@ -1504,14 +1510,16 @@ private:
         // Bezug: der typische Sprechpegel bei Ziel-Lautheit. So hebt der Leveler leise Stellen an und senkt laute ab,
         // ohne die Gesamtlautheit zu veraendern.
         const double target = params.targetLufs + params.rideOffsetDb;
-        if (params.learnedLeveler)
+        if (params.learnedLeveler || params.preparation)
         {
             const double up = params.levelerSettings.upDb * params.leveler;
             const double down = params.levelerSettings.downDb * params.leveler;
             const double floor = params.targetLufs - params.levelerSettings.floorBelowTargetDb;
             // Hysteresis prevents noise near the threshold from repeatedly opening/closing control.
-            if (lufs > floor + 1.0) levelerSpeech = true;
-            if (lufs < floor - 1.0) levelerSpeech = false;
+            const double activity = params.preparation ? -0.691 + 10.0 * std::log10 (activityMsK + 1e-20) : lufs;
+            if (activity > floor + 1.0) levelerSpeech = true;
+            if (activity < floor - 1.0) levelerSpeech = false;
+            activeSeconds = levelerSpeech ? std::min (1.0, activeSeconds + 16.0 / fs) : 0.0;
             if (params.leveler <= 0.001f || (up < 0.01 && down < 0.01))
                 ride1 += rideOffCoef * (0.0 - ride1);
             else if (levelerSpeech)
@@ -1520,7 +1528,10 @@ private:
                 const double wanted = 0.7 * std::copysign (std::max (0.0, std::abs (error) - 1.0), error);
                 const double desired = std::clamp (wanted, -down, up);
                 const double coef = desired > ride1 ? rideUpCoef : rideDownCoef;
-                ride1 += coef * (desired - ride1);
+                // Let the slow meter settle after an onset. A decaying long RMS
+                // must not request extra gain during silence or the next onset.
+                if (! params.preparation || desired <= ride1 || activeSeconds >= 0.6)
+                    ride1 += coef * (desired - ride1);
             }
             // Below the floor, hold gain: never gate, expand, or mute the signal.
             ride1 = std::clamp (ride1, -down, up);
@@ -1567,7 +1578,7 @@ private:
 
     double detAtt = 0, detRel = 0;
     double envAtt = 0, envRel = 0, hiPow = 0, fullPow = 0, broadPow = 0, deessGain = 1, shelfDb = 0;
-    double loudCoef = 0, msK = 0, outMs = 0;
+    double loudCoef = 0, activityCoef = 0, msK = 0, activityMsK = 0, activeSeconds = 0, outMs = 0;
     bool levelerSpeech = false;
     double staticDb = 0, ride1 = 0, ride2 = 0, gainRide = 1;
     double listenMix = 0, auditionMix = 0, listenStep = 1;
@@ -1719,6 +1730,8 @@ struct Calibration
     float outLufs = -100.0f;    // nachgemessene Lautheit der gelernten Passage nach der ganzen Kette
     float peakDb = -100.0f;     // groesste Spitze dabei (dBFS), nach dem Spitzenschutz
     float guardDb = 0.0f;       // groesste Absenkung durch den Spitzenschutz (dB)
+    float trimCeilingDb = 40.0f;
+    bool trimMeasured = false, headroomLimited = false;
     float truePeakDb = -100.0f; // True Peak dabei (dBTP); der Spitzenschutz begrenzt Sample-Spitzen, nicht True Peak
 };
 
@@ -1735,7 +1748,7 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
 {
     Calibration r;
     fs = validSampleRate (fs);
-    p.peakGuard = true;
+    if (! p.preparation) p.peakGuard = true; // alter Nachmesspfad
     const int numCh = audio.channels();
     if (audio.size() < (size_t) (2.0 * fs) || (audio.stereo() && audio.right.size() != audio.size())) return r;
     p.deessAudition = false;
@@ -1755,6 +1768,30 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
     std::vector<float> buf[2] = { std::vector<float> (4096), std::vector<float> (numCh > 1 ? 4096 : 0) };
     std::vector<float> out[2] = { std::vector<float> (audio.size()), std::vector<float> (numCh > 1 ? audio.size() : 0) };
     auto engine = std::make_unique<Engine>();
+    if (p.preparation)
+    {
+        // Measure the actual EQ/de-esser output at unity gain. Reserve the entire
+        // possible upward ride; the target may remain lower instead of limiting.
+        auto probe = p; probe.takeLufs = -100; probe.calibDb = 0;
+        probe.leveler = 0; probe.peakGuard = false; probe.trimCeilingDb = 40;
+        engine->prepare (fs); engine->setParams (probe); engine->setBank (bank); engine->reset();
+        for (size_t off = 0; off < audio.size(); off += buf[0].size())
+        {
+            if (cancel != nullptr && cancel->load (std::memory_order_relaxed)) return {};
+            const int n = (int) std::min (buf[0].size(), audio.size() - off);
+            float* ptr[2] = {};
+            for (int c = 0; c < numCh; ++c)
+            { std::copy_n (src[c]->begin() + (long) off, n, buf[c].begin()); ptr[c] = buf[c].data(); }
+            engine->process (ptr, numCh, n, nullptr);
+            for (int c = 0; c < numCh; ++c)
+                std::copy_n (buf[c].begin(), n, out[c].begin() + (long) off);
+        }
+        float inputPeak = truePeakDb (out[0]);
+        if (numCh > 1) inputPeak = std::max (inputPeak, truePeakDb (out[1]));
+        const float upReserve = p.levelerSettings.upDb * p.leveler;
+        r.trimCeilingDb = std::clamp ((float) Engine::kPeakCeilingDb - inputPeak - upReserve, -40.0f, 40.0f);
+        r.trimMeasured = true; p.trimCeilingDb = r.trimCeilingDb;
+    }
     // Der Leveler gleicht einen Teil jeder Pegelaenderung wieder aus. Deshalb wird die Wirkung der Nachkorrektur
     // gemessen (Sekantenverfahren) statt angenommen; angestrebt sind 0,03 LU.
     // Diskrete Messschwellen koennen die Zahl der mitgezaehlten Fenster sprunghaft aendern.
@@ -1798,7 +1835,9 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
             if (numCh > 1) tp = std::max (tp, truePeakDb (out[1]));
             return tp;
         };
-        if (std::abs (err) < 0.03f || pass == kPasses - 1)
+        const double requested = (double) p.targetLufs - p.takeLufs - 10.0 * std::log10 ((double) numCh) + p.calibDb;
+        const bool atCeiling = p.preparation && p.trimCeilingDb < 39.99f && requested >= p.trimCeilingDb - .001;
+        if (std::abs (err) < 0.03f || (atCeiling && err < 0) || pass == kPasses - 1)
         {
             r.truePeakDb = measureTruePeak();
             break;   // letzter Wert ist immer der nachgemessene
@@ -1812,6 +1851,9 @@ inline Calibration calibrate (const CapturedAudio& audio, double fs, EngineParam
         p.calibDb = next;
     }
     r.calibDb = p.calibDb;
+    const double wanted = std::clamp ((double) p.targetLufs - p.takeLufs - 10.0 * std::log10 ((double) numCh) + p.calibDb,
+                                      -Engine::kMaxStaticDb, Engine::kMaxStaticDb);
+    r.headroomLimited = p.preparation && r.trimCeilingDb < 39.99f && wanted >= r.trimCeilingDb - .01 && r.outLufs < p.targetLufs - .03f;
     r.ok = true;
     return r;
 }

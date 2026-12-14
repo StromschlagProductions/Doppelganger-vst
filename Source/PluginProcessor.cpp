@@ -29,6 +29,8 @@ DoppelgangerProcessor::DoppelgangerProcessor()
     pDeessHigh = apvts.getRawParameterValue ("deessHigh");
     pDeessAudition = apvts.getRawParameterValue ("deessAudition");
     pDeessNatural = apvts.getRawParameterValue ("deessNatural");
+    pPreparation = apvts.getRawParameterValue ("preparation");
+    pGuardMode = apvts.getRawParameterValue ("guardMode");
     pFineOn = apvts.getRawParameterValue ("fineOn");
     for (int k = 0; k < dop::kFineBands; ++k)
     {
@@ -101,7 +103,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessListen", 1 }, String (CharPointer_UTF8 ("De-Esser nur S hören")), false));
 
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "leveler", 1 }, "Leveler",
-        NormalisableRange<float> (0.0f, 100.0f, 1.0f), 50.0f,
+        NormalisableRange<float> (0.0f, 100.0f, 1.0f), 0.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
 
     params.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "target", 1 }, "Ziel-Lautheit",
@@ -149,6 +151,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DoppelgangerProcessor::creat
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessAudition", 1 }, "De-Esser Bereich vorhoeren", false));
     params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "deessNatural", 1 }, "Natuerlicher De-Esser", true));
 
+    params.push_back (std::make_unique<AudioParameterBool> (ParameterID { "preparation", 1 }, "Spurvorbereitung", true));
+    params.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "guardMode", 1 }, "Spitzenschutz",
+        StringArray { "Bestehendes Projekt", "Aus", "An" }, 1));
     return { params.begin(), params.end() };
 }
 
@@ -237,7 +242,9 @@ void DoppelgangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     p.takeLufs = takeLufs.load();
     p.rideOffsetDb = rideOffset.load();
     p.calibDb = pAutopilot->load() > 0.5f ? correctionDb : 0.0f;
-    p.peakGuard = pAutopilot->load() > 0.5f;
+    p.preparation = isPreparationMode();
+    p.peakGuard = isPeakGuardEnabled();
+    p.trimCeilingDb = trimMeasured.load() ? trimCeilingDb.load() : 0.0f;
     p.leveler = pLeveler->load() * 0.01f;
     fillLevelerParams (p);
     p.targetLufs = pTarget->load();
@@ -562,6 +569,7 @@ void DoppelgangerProcessor::finishLearning()
         invalidateCalibration();
         info.profile = p;
         info.message = {};
+        trimMeasured = false; trimCeilingDb = 0;
         calibAudio = std::make_shared<const dop::CapturedAudio> (std::move (captured));
         calibAudioFs = currentFs;
         info.canRecalibrate = true;
@@ -632,6 +640,8 @@ void DoppelgangerProcessor::applyAutopilotSettings()
             prm->endChangeGesture();
         }
     };
+    if (pGuardMode->load() < .5f) set ("guardMode", isPeakGuardEnabled() ? 2.0f : 1.0f);
+    set ("preparation", 1.0f);
     set ("deessNatural", 1.0f);
     set ("lowcut", lowcut);
     set ("amount", std::round (amount * 100.0f));
@@ -682,6 +692,8 @@ std::vector<float> DoppelgangerProcessor::calibrationKey() const
     for (auto* value : pLearnedLeveler) k.push_back (value->load());
     k.push_back (pDeessHigh->load());
     k.push_back (pDeessNatural->load());
+    k.push_back (pPreparation->load());
+    k.push_back (pGuardMode->load());
     k.push_back ((float) currentFs);   // measurements from another (or unknown legacy) rate are never certified
     return k;
 }
@@ -697,6 +709,7 @@ void DoppelgangerProcessor::invalidateCalibration()
     lastCalibKey.clear();
     submittedCalibKey.clear();
     calibDb = 0.0f;
+    trimMeasured = false; trimCeilingDb = 0;
     autoApplyPending = false;
     deessAnalysisWanted = deessAnalysisRunning = deessApplyPending = false;
     info.deesser = {};
@@ -726,7 +739,10 @@ void DoppelgangerProcessor::updateCalibration()
             const auto& res = fetched.calibration;
             info.calibration = res;
             calibratedKey = res.ok ? submittedCalibKey : std::vector<float> {};   // die Messung gilt genau fuer diese Einstellungen
-            if (res.ok) calibDb = res.calibDb;
+            if (res.ok)
+            {
+                calibDb = res.calibDb; trimCeilingDb = res.trimCeilingDb; trimMeasured = res.trimMeasured;
+            }
             info.calibrationPending = false;
         }
     }
@@ -754,6 +770,7 @@ void DoppelgangerProcessor::updateCalibration()
         info.calibration = storedCalibration;
         info.calibrationCurrent = storedCalibration.ok && calibrationKeysMatch (key, calibratedKey);
         info.calibrationPending = false;
+        calibDb = info.calibrationCurrent ? storedCalibration.calibDb : 0.0f;
         return;
     }
     // Nach dem Lernen zuerst den De-Esser waehlen (mit Angleichung und Lowcut des Autopiloten), dann nachmessen
@@ -801,6 +818,8 @@ void DoppelgangerProcessor::updateCalibration()
         r.params.deessFreqHz = pDeessFreq->load();
         r.params.deessHighHz = pDeessHigh->load();
         r.params.deessNatural = pDeessNatural->load() > 0.5f;
+        r.params.preparation = isPreparationMode();
+        r.params.peakGuard = isPeakGuardEnabled();
         r.params.leveler = pLeveler->load() * 0.01f;
         fillLevelerParams (r.params);
         r.params.targetLufs = pTarget->load();
@@ -964,6 +983,11 @@ void DoppelgangerProcessor::getStateInformation (juce::MemoryBlock& destData)
                 pt.setProperty ("calibPeak", info.calibration.peakDb, nullptr);
                 pt.setProperty ("calibGuard", info.calibration.guardDb, nullptr);
                 pt.setProperty ("calibTruePeak", info.calibration.truePeakDb, nullptr);
+                if (info.calibration.trimMeasured)
+                {
+                    pt.setProperty ("trimCeiling", info.calibration.trimCeilingDb, nullptr);
+                    pt.setProperty ("headroomLimited", info.calibration.headroomLimited, nullptr);
+                }
                 juce::StringArray keyText;   // fuer welche Einstellungen gemessen wurde
                 for (float v : calibratedKey) keyText.add (juce::String (v, 6));
                 pt.setProperty ("calibKey", keyText.joinIntoString (" "), nullptr);
@@ -1034,6 +1058,11 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             if (p.valid && pt.hasProperty ("calib"))
             {
                 loadedCalib.calibDb = (float) pt.getProperty ("calib", 0.0f);
+                loadedCalib.trimMeasured = pt.hasProperty ("trimCeiling");
+                loadedCalib.trimCeilingDb = (float) pt.getProperty ("trimCeiling", 40.0f);
+                if (! std::isfinite (loadedCalib.trimCeilingDb) || loadedCalib.trimCeilingDb < -40 || loadedCalib.trimCeilingDb > 40)
+                { loadedCalib.trimMeasured = false; loadedCalib.trimCeilingDb = 0; }
+                loadedCalib.headroomLimited = (bool) pt.getProperty ("headroomLimited", false);
                 loadedCalib.outLufs = (float) pt.getProperty ("calibLufs", -100.0f);
                 loadedCalib.peakDb = (float) pt.getProperty ("calibPeak", -100.0f);
                 loadedCalib.guardDb = juce::jlimit (0.0f, 60.0f, (float) pt.getProperty ("calibGuard", 0.0f));
@@ -1053,6 +1082,15 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
         }
         state.removeChild (pt, nullptr);
     }
+    const bool legacyPreparation = ! state.getChildWithProperty ("id", "preparation").isValid()
+                                && ! state.getChildWithProperty ("id", "guardMode").isValid();
+    for (const char* id : { "preparation", "guardMode", "leveler" })
+        if (! state.getChildWithProperty ("id", id).isValid())
+        {
+            juce::ValueTree parameter ("PARAM"); parameter.setProperty ("id", id, nullptr);
+            parameter.setProperty ("value", juce::String (id) == "leveler" ? 50.0f : 0.0f, nullptr);
+            state.appendChild (parameter, nullptr);
+        }
     const bool legacyLeveler = ! state.getChildWithProperty ("id", "learnedLeveler").isValid();
     const bool legacyDeesser = ! state.getChildWithProperty ("id", "deessNatural").isValid();
     const char* deesserIds[] { "deessHigh", "deessAudition", "deessNatural" };
@@ -1073,14 +1111,19 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             parameter.setProperty ("value", levelerDefaults[i], nullptr);
             state.appendChild (parameter, nullptr);
         }
-    // Preserve a rate-qualified 2.3 calibration: disabled learned controls do not alter its sound.
-    if (legacyLeveler && loadedKey.size() + pLearnedLeveler.size() + (legacyDeesser ? 2 : 0) == calibrationKey().size())
-        loadedKey.insert (loadedKey.end() - (legacyDeesser ? 1 : 3), std::begin (levelerDefaults), std::end (levelerDefaults));
-    if (legacyDeesser && loadedKey.size() + 2 == calibrationKey().size())
-        loadedKey.insert (loadedKey.end() - 1, { 12000.0f, 0.0f });
+    // Insert missing neutral groups before the rate, respecting any already-present tail groups.
+    const int prepTail = legacyPreparation ? 0 : 2;
+    if (legacyLeveler && loadedKey.size() + pLearnedLeveler.size() + (legacyDeesser ? 2 : 0) + (legacyPreparation ? 2 : 0) == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - 1 - prepTail - (legacyDeesser ? 0 : 2), std::begin (levelerDefaults), std::end (levelerDefaults));
+    if (legacyDeesser && loadedKey.size() + 2 + (legacyPreparation ? 2 : 0) == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - 1 - prepTail, { 12000.0f, 0.0f });
+    if (legacyPreparation && loadedKey.size() + 2 == calibrationKey().size())
+        loadedKey.insert (loadedKey.end() - 1, { 0.0f, 0.0f });
     cancelLearning();
     stoppedAuto = false;
     apvts.replaceState (state);
+    if (isPreparationMode() && ! loadedCalib.trimMeasured)
+    { loadedKey.clear(); loadedCalib.ok = false; }
     {
         const juce::ScopedLock sl (stateLock);
         // Derselbe Zustand noch einmal geladen (Undo, Preset-Vergleich, Host-Rundreise): gelerntes Audio und
@@ -1093,6 +1136,7 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
         info.message = {};
         if (! sameProfile)
         {
+            trimMeasured = loadedCalib.trimMeasured; trimCeilingDb = loadedCalib.trimCeilingDb;
             ++calibRequestId;   // laufende Nachmessung/De-Esser-Wahl gehoert zum alten Profil: Ergebnis verwerfen
             calibWorker.cancelPending();
             info.calibrationPending = false;
@@ -1110,6 +1154,8 @@ void DoppelgangerProcessor::setStateInformation (const void* data, int sizeInByt
             info.calibration = loadedCalib;
             calibratedKey = loadedCalib.ok ? loadedKey : std::vector<float> {};
             calibDb = loadedCalib.ok ? loadedCalib.calibDb : 0.0f;
+            trimMeasured = loadedCalib.ok && loadedCalib.trimMeasured;
+            trimCeilingDb = loadedCalib.trimCeilingDb;
         }
         lastCalibKey.clear();
         submittedCalibKey.clear();

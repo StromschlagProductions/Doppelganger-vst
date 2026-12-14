@@ -1,5 +1,14 @@
 # Änderungen
 
+## 2.7 – 14. Dezember 2026
+
+- Fester Trim mit gemessener Spitzenreserve; das gewählte Lautheitsziel wird nicht durch zusätzliche Begrenzung erzwungen.
+- Neue Instanzen: Leveler und separat bedienbarer Spitzenschutz aus. Lernen bereitet optionale Regelbereiche vor und behält die gewählte Stärke bei.
+- Zusätzliche kurze Aktivitätsmessung und Anhebe-Wartezeit verhindern eine zusätzliche Anhebung in Pausen und beim nächsten Einsatz. Keine Audio-Gate-Funktion.
+- Geladene alte Projekte und ihre Automationen behalten den bisherigen Signalweg. Neue Parameter sind angehängt; Trim-Obergrenze wird gespeichert.
+
+[Release-Hinweise](docs/releases/2.7.md) · [Verfahren und Prüfung](docs/TRACK_PREPARATION_2.7.md)
+
 ## 2.6 – 12. Dezember 2026
 
 - LERNEN richtet Klang und Pegel gemeinsam ein, ohne zusätzlichen Auto-Schalter. Die Klangkorrektur heißt KLANGMATCH; ihr Prozentwert betrifft nur den Klang.
