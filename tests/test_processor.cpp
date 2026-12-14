@@ -196,6 +196,8 @@ void fineTuning()
     auto plain = learn(), tuned = learn();
     for (auto* q : { plain.get(), tuned.get() }) set (*q, "leveler", 0.0f);
     set (*tuned, "fineDb1", 6.0f); set (*tuned, "fineOn", 1.0f);
+    plain->waitForCalibration (20000); tuned->waitForCalibration (20000); // new positive trim waits for measured headroom
+    CHECK (plain->getDisplayInfo().calibration.trimMeasured && tuned->getDisplayInfo().calibration.trimMeasured);
     feed (*plain, 48000, 2.0); feed (*tuned, 48000, 2.0);
     const float a = plain->getEngine().meterOutLufs.load(), b = tuned->getEngine().meterOutLufs.load();
     // Ohne Ausgleich laege der Ausgang gut 4 dB hoeher. Das Testsignal besteht aus drei Sinustoenen, der unguenstigste Fall
@@ -549,6 +551,8 @@ void stereoCalibrationProcessor()
         p->startLearning(); play (*p, right, true);
         if (p->isLearning()) p->finishLearning();
         DoppelgangerProcessorTestAccess::tick (*p); DoppelgangerProcessorTestAccess::tick (*p);
+        for (auto pair : { std::pair<const char*, float> { "preparation", 0 }, { "guardMode", 0 }, { "leveler", 50 } })
+        { auto* control = p->apvts.getParameter (pair.first); control->setValueNotifyingHost (control->convertTo0to1 (pair.second)); }
         p->waitForCalibration (30000);
         const auto info = p->getDisplayInfo();
         CHECK (info.profile.valid && info.calibration.ok && info.calibrationCurrent);
@@ -719,6 +723,8 @@ void learnedLevelerState()
     CHECK (! restored->getDisplayInfo().calibrationCurrent);
     // Make a true legacy-mode calibration before removing the new parameters from its saved state.
     auto* mode = p->apvts.getParameter ("learnedLeveler"); mode->setValueNotifyingHost (0);
+    p->apvts.getParameter ("preparation")->setValueNotifyingHost (0);
+    p->apvts.getParameter ("guardMode")->setValueNotifyingHost (0);
     p->waitForCalibration (20000);
     CHECK (p->getDisplayInfo().calibrationCurrent);
     p->getStateInformation (state);
@@ -730,7 +736,7 @@ void learnedLevelerState()
     auto profile = tree.getChildWithName ("PROFILE");
     juce::StringArray key; key.addTokens (profile.getProperty ("calibKey").toString(), " ", "");
     CHECK (key.size() >= 7);
-    for (int i = 0; i < 6; ++i) key.remove (key.size() - 4); // keep the newer de-esser controls and sample rate
+    for (int i = 0; i < 6; ++i) key.remove (key.size() - 6); // keep de-esser/preparation controls and sample rate
     profile.setProperty ("calibKey", key.joinIntoString (" "), nullptr);
     for (const char* id : { "levelerMeasured", "levelUp", "levelDown", "levelFloor", "levelUpTime", "levelDownTime" })
         profile.removeProperty (id, nullptr);
@@ -807,7 +813,7 @@ void learningUiCompatibility()
             CHECK (panel->getY() >= 450 && panel->getBottom() <= 558);
             CHECK (juce::Component::getNumCurrentlyModalComponents() == modalCount);
             auto* up = dynamic_cast<juce::Slider*> (findNamed (*panel, "levelUp"));
-            CHECK (up && up->isEnabled() == learned);
+            CHECK (up && up->isEnabled() == (learned || p->isPreparationMode()));
             index = 0;
             for (auto* param : p->getParameters()) CHECK (param->getValue() == before[index++]);
             back->onClick();
@@ -910,7 +916,7 @@ void deesserStateCompatibility()
         tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
     auto profile = tree.getChildWithName ("PROFILE");
     juce::StringArray key; key.addTokens (profile.getProperty ("calibKey").toString(), " ", "");
-    CHECK (key.size() >= 3); key.remove (key.size() - 2); key.remove (key.size() - 2);
+    CHECK (key.size() >= 3); key.remove (key.size() - 4); key.remove (key.size() - 4);
     profile.setProperty ("calibKey", key.joinIntoString (" "), nullptr);
     xml = tree.createXml(); juce::AudioProcessor::copyXmlToBinary (*xml, state);
     auto restored = std::make_unique<DoppelgangerProcessor>(); restored->prepareToPlay (48000, 512);
@@ -927,6 +933,69 @@ void deesserStateCompatibility()
     restored->setStateInformation (state.getData(), (int) state.getSize());
     silent.clear(); process (*restored, silent); // offline state is consumed by audio, not the disabled timer
     CHECK (restored->getDisplayInfo().calibrationCurrent);
+}
+
+void preparationProcessor()
+{
+    auto p = std::make_unique<DoppelgangerProcessor>(); p->prepareToPlay (48000, 512);
+    auto set = [] (DoppelgangerProcessor& owner, const char* id, float value)
+    { auto* control = owner.apvts.getParameter (id); control->setValueNotifyingHost (control->convertTo0to1 (value)); };
+    CHECK (p->isPreparationMode() && ! p->isPeakGuardEnabled());
+    CHECK (p->apvts.getRawParameterValue ("leveler")->load() == 0);
+    p->startLearning(); feed (*p, 48000, 8); p->finishLearning(); p->waitForCalibration (20000);
+    CHECK (p->apvts.getRawParameterValue ("leveler")->load() == 0);
+    auto info = p->getDisplayInfo();
+    CHECK (info.calibrationCurrent && info.calibration.trimMeasured && info.calibration.guardDb == 0);
+    const float ceiling = info.calibration.trimCeilingDb;
+    set (*p, "target", -26); p->waitForCalibration (20000);
+    info = p->getDisplayInfo();
+    CHECK (info.calibrationCurrent && std::abs (info.calibration.outLufs + 26) < .1f);
+    CHECK (std::abs (info.calibration.trimCeilingDb - ceiling) < .001f);
+    juce::MemoryBlock state; p->getStateInformation (state);
+    auto restored = std::make_unique<DoppelgangerProcessor>(); restored->prepareToPlay (48000, 512);
+    restored->setStateInformation (state.getData(), (int) state.getSize()); DoppelgangerProcessorTestAccess::tick (*restored);
+    CHECK (restored->getDisplayInfo().calibrationCurrent && restored->getDisplayInfo().calibration.trimMeasured);
+    set (*restored, "target", -30); DoppelgangerProcessorTestAccess::tick (*restored);
+    CHECK (! restored->getDisplayInfo().calibrationCurrent);
+    CHECK (DoppelgangerProcessorTestAccess::calibrationGain (*restored) == 0); // same stale-result policy as offline
+    CHECK (restored->getDisplayInfo().calibration.trimCeilingDb == ceiling);
+    // Build an authentic 2.6-shaped state from a deliberately legacy signal path.
+    set (*p, "preparation", 0); set (*p, "guardMode", 0); set (*p, "leveler", 50); p->waitForCalibration (20000);
+    CHECK (p->getDisplayInfo().calibrationCurrent);
+    p->getStateInformation (state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize());
+    auto tree = juce::ValueTree::fromXml (*xml);
+    for (const char* id : { "preparation", "guardMode" }) tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+    auto profile = tree.getChildWithName ("PROFILE");
+    profile.removeProperty ("trimCeiling", nullptr); profile.removeProperty ("headroomLimited", nullptr);
+    juce::StringArray key; key.addTokens (profile.getProperty ("calibKey").toString(), " ", "");
+    key.remove (key.size() - 2); key.remove (key.size() - 2); profile.setProperty ("calibKey", key.joinIntoString (" "), nullptr);
+    xml = tree.createXml(); juce::AudioProcessor::copyXmlToBinary (*xml, state);
+    restored->setStateInformation (state.getData(), (int) state.getSize()); DoppelgangerProcessorTestAccess::tick (*restored);
+    CHECK (! restored->isPreparationMode() && restored->isPeakGuardEnabled());
+    CHECK (restored->apvts.getRawParameterValue ("leveler")->load() == 50);
+    CHECK (restored->getDisplayInfo().calibrationCurrent);
+    set (*restored, "autopilot", 0); CHECK (! restored->isPeakGuardEnabled());
+    set (*restored, "autopilot", 1); CHECK (restored->isPeakGuardEnabled()); // old automation keeps its semantics
+    std::vector<float> before; for (auto* control : restored->getParameters()) before.push_back (control->getValue());
+    std::unique_ptr<juce::AudioProcessorEditor> editor (restored->createEditor());
+    size_t index = 0; for (auto* control : restored->getParameters()) CHECK (control->getValue() == before[index++]);
+    std::function<juce::Button* (juce::Component&)> find = [&] (juce::Component& c) -> juce::Button*
+    {
+        if (c.getName() == "peakGuard") return dynamic_cast<juce::Button*> (&c);
+        for (auto* child : c.getChildren()) if (auto* b = find (*child)) return b;
+        return nullptr;
+    };
+    auto* button = find (*editor); CHECK (button != nullptr); button->onClick();
+    CHECK (! restored->isPeakGuardEnabled() && restored->isPreparationMode());
+    button->onClick(); CHECK (restored->isPeakGuardEnabled());
+    CHECK (restored->apvts.getRawParameterValue ("autopilot")->load() > .5f);
+    editor.reset();
+    restored->setStateInformation (state.getData(), (int) state.getSize());
+    restored->startLearning(); feed (*restored, 48000, 5); restored->finishLearning(); restored->waitForCalibration (20000);
+    CHECK (restored->isPreparationMode() && restored->isPeakGuardEnabled());
+    CHECK (restored->apvts.getRawParameterValue ("guardMode")->load() == 2);
+    set (*restored, "autopilot", 0); CHECK (restored->isPeakGuardEnabled()); // explicitly learned guard no longer follows autopilot
 }
 
 int main (int argc, char** argv)
@@ -953,7 +1022,7 @@ int main (int argc, char** argv)
         std::puts ("Concurrent state restore and audio transport passed");
         return 0;
     }
-    deesserStateCompatibility(); learningUiCompatibility(); learnedLevelerState(); offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
+    preparationProcessor(); deesserStateCompatibility(); learningUiCompatibility(); learnedLevelerState(); offlineAutomation(); rateInvalidatesCalibration(); staleWorkerResults(); concurrentStateRestore();
     stateAndLearning(); fineTuning(); matchRange(); channelLearning(); fineMouseTests(); rateAndDisplay(); concurrentHostAndAudio(); autopilotProcessor(); stereoCalibrationProcessor(); deesserAutopilotProcessor();
     std::puts ("Processor state, learning, display, concurrency and allocation checks passed");
 }

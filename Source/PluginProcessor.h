@@ -83,6 +83,8 @@ public:
     DisplayInfo getDisplayInfo() const;
 
     dop::Engine& getEngine() { return engine; }
+    bool isPreparationMode() const { return pPreparation->load() > .5f || pGuardMode->load() > .5f; }
+    bool isPeakGuardEnabled() const { const int m = juce::roundToInt (pGuardMode->load()); return m == 0 ? pAutopilot->load() > .5f : m == 2; }
 
     // Live-Spektrum von Eingang und Ausgang (nur Message-Thread). Liefert true, wenn Signal anliegt;
     // Eingang/Ausgang in dB (Mittel 100-8000 Hz = 0); optionales De-Esser-Farbband: Hinweise 0..1.
@@ -197,9 +199,13 @@ private:
     std::atomic<float>* pDeessHigh = nullptr;
     std::atomic<float>* pDeessAudition = nullptr;
     std::atomic<float>* pDeessNatural = nullptr;
+    std::atomic<float>* pPreparation = nullptr;
+    std::atomic<float>* pGuardMode = nullptr;
     std::atomic<float>* pFineOn = nullptr;
     std::array<std::atomic<float>*, dop::kFineBands> pFineHz {}, pFineDb {}, pFineQ {};
     std::array<float, 3 * dop::kFineBands + 1> lastFineSnap {};   // Stand, bei dem die Lautheit zuletzt berechnet wurde
+    std::atomic<float> trimCeilingDb { 0.0f };
+    std::atomic<bool> trimMeasured { false };
     std::atomic<float> takeLufs { -100.0f }, rideOffset { -2.5f }, calibDb { 0.0f };
     float eqDeltaDb = 0.0f;                     // Lautheitsschaetzung des EQs (fuer die Nachmessung)
     std::array<dop::Biquad, dop::kBands> designedBank {};

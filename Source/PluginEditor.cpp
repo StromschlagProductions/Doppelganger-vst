@@ -52,7 +52,7 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
           "Beim Lernen misst Doppelganger das Klangbild, die Tonhöhe und die Lautheit der Spur. Aus dem Unterschied zur Vorlage "
           "entsteht eine geglättete Korrekturkurve. Angeglichen wird die Färbung von Mikrofon und Raum, nicht die Stimme selbst: "
           "ein Bass bleibt ein Bass, eine helle Stimme bleibt hell.");
-    body ("Weg durchs Plugin: Lowcut, Angleich-EQ, Feinabstimmung, De-Esser, dann Grundverstärkung und Leveler, zum Schluss der Spitzenschutz nach dem Lernen. Latenzfrei.");
+    body ("Weg durchs Plugin: Lowcut, Angleich-EQ, Feinabstimmung, De-Esser, fester Trim, optionaler Leveler und optionaler Spitzenschutz. Neue Instanzen starten mit Leveler und Spitzenschutz aus. Latenzfrei.");
     note ("Gedacht für Dialog in Hörspielen, Hörbüchern und Podcasts. Nicht für Gesang, Effektstimmen oder als Rauschunterdrückung: "
           "Die Aufnahmen sollten sauber und trocken sein, Dereverb und Denoise gehören vor das Plugin.");
 
@@ -63,9 +63,9 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
     body ("Am besten eine Stelle lernen, an der die Figur normal spricht, nicht nur schreit oder flüstert.");
 
     head ("NACH DEM LERNEN");
-    body ("LERNEN richtet Klang und Lautheit gemeinsam ein. Das Plugin schlägt Klangmatch und Lowcut vor, wählt bei ausreichend erkannten S-Lauten die De-Esser-Einstellung und bestimmt Bereiche und Zeiten für den Leveler. Nachstellen ist jederzeit möglich.");
-    body ("Die Grundverstärkung bringt den Lernmitschnitt in Richtung des eingestellten Lautheitsziels, standardmäßig −23 LUFS. Der Mitschnitt wird durch die ganze Kette gerechnet und am Ausgang nachgemessen. Die Zeile unter der Tonhöhe zeigt das Ergebnis: grün geprüft oder orange ein Hinweis auf Übersteuerung, Rauschen, sehr laute Spitzen oder ein unerreichbares Ziel. Alle Messwerte stehen im Tooltip von LERNEN.");
-    note ("Die gelernte Klangkurve bleibt anschließend fest; der Leveler regelt langsame Lautstärkeunterschiede laufend nach. Das Lautheitsziel gilt für den Lernmitschnitt, nicht für jedes Wort. Nach dem Öffnen eines Projekts gilt die gespeicherte Prüfung nur für genau die dazugehörigen Einstellungen. Eine neue Prüfung nach Änderungen erfordert erneutes Lernen.");
+    body ("LERNEN richtet Klang und Lautheit gemeinsam ein. Das Plugin schlägt Klangmatch und Lowcut vor, wählt bei ausreichend erkannten S-Lauten die De-Esser-Einstellung und bereitet Bereiche und Zeiten für den optionalen Leveler vor. Der feste Trim gilt anschließend für die Spur. Nachstellen ist jederzeit möglich.");
+    body ("Der feste Trim bringt den Lernmitschnitt in Richtung des eingestellten Arbeitspegels, standardmäßig −23 LUFS. Der Wert ist frei wählbar und keine Pflichtnorm für eine Sprecherspur. Reicht die gemessene Spitzenreserve nicht, hebt der Trim weniger an und zeigt einen Hinweis, statt das Ziel durch Begrenzung zu erzwingen. Der Mitschnitt wird durch die ganze Kette gerechnet und am Ausgang nachgemessen. Die Zeile unter der Tonhöhe zeigt das Ergebnis: grün geprüft oder orange ein Hinweis auf Übersteuerung, Rauschen, sehr laute Spitzen oder ein unerreichbares Ziel. Alle Messwerte stehen im Tooltip von LERNEN.");
+    note ("Die gelernte Klangkurve und der Trim bleiben bei gleichen Einstellungen fest. Ein zusätzlich eingeschalteter Leveler regelt langsame Lautstärkeunterschiede nach. Das Lautheitsziel gilt für den Lernmitschnitt, nicht für jedes Wort. Nach dem Öffnen eines Projekts gilt die gespeicherte Prüfung nur für genau die dazugehörigen Einstellungen. Eine neue Prüfung nach Änderungen erfordert erneutes Lernen.");
 
     head ("STIMMLAGE");
     body ("Auto wählt die Referenz nach der gelernten Tonhöhe: unter 160 Hz Tief (Mann), bis 225 Hz Mittel (Frau), darüber Hoch (Frau). "
@@ -105,21 +105,21 @@ static juce::AttributedString buildHelp (juce::Colour text, juce::Colour accent,
     body ("Beim Lernen wird die integrierte Lautheit nach ITU-R BS.1770 / EBU R128 ermittelt. Frequenzen werden nach ihrer Lautheitswirkung gewichtet; "
           "Stille und ausreichend leise Abschnitte werden über absolute und relative Messschwellen ausgeblendet. Lautere Atmer können mitgemessen werden. "
           "In Stereo werden die Energien beider Kanäle addiert. Bei gleichem Signal links und rechts ist deshalb rund 3 dB weniger Verstärkung nötig als in Mono.");
-    body ("Die Grundverstärkung kommt aus der gelernten Lautheit. Beispiel: Von −30 auf −23 LUFS sind ohne weitere Klang- oder Dynamikänderung ungefähr +7 dB nötig. "
+    body ("TRIM bezeichnet die feste Grundverstärkung aus gelernter Lautheit und aktuellem Ziel. Eine Zieländerung passt den Trim an; erneutes Lernen ist dafür grundsätzlich nicht nötig. Beispiel: Von −30 auf −23 LUFS sind ohne weitere Klang- oder Dynamikänderung ungefähr +7 dB nötig. "
           "Nach dem Lernen rechnet das Plugin den gespeicherten Lernmitschnitt durch die gesamte Kette einschließlich EQ, De-Esser, Leveler und Spitzenschutz, misst dessen Ausgang nach "
-          "und korrigiert die Verstärkung innerhalb seiner Grenzen. Standardziel: −23 LUFS.");
+          "und korrigiert die Verstärkung innerhalb seiner Grenzen. Zusätzlich wird die verfügbare feste Verstärkung aus dem True Peak des verarbeiteten Mitschnitts und der maximalen optionalen Leveler-Anhebung begrenzt. Mindestens 1 dB gemessene Spitzenreserve im Mitschnitt hat Vorrang vor dem Ziel. Diese Prüfung gilt für den Mitschnitt und seine Einstellungen, nicht für unbekannte spätere Schreie.");
     note ("Das Ziel gilt für den nachgemessenen Lernmitschnitt. Andere Sätze, spätere lautere oder leisere Abschnitte und andere Exportbereiche können abweichen. "
           "Eine repräsentative Passage mit normaler Sprache lernen. Einzelne Wörter dürfen unterschiedlich laut sein; −23 LUFS ist kein Spitzenpegel von −23 dBFS. "
           "Die grüne Prüfung beschreibt den Mitschnitt und die zugehörigen Einstellungen einschließlich der Abtastrate. Nach einem Abtastratenwechsel bitte neu lernen. Der begrenzte Mitschnitt behält die zuletzt aufgenommenen Samples.");
-    body ("Leveler: gleicht während der Wiedergabe leise und laute Passagen langsam aus. Die Anzeige nennt Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. "
-          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf LEVELER zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS. Beispiel: −39 LUFS. Unterhalb hält der Leveler die bisherige Verstärkung, ohne das Audio stummzuschalten. Der Messpunkt liegt nach der Grundkorrektur; eine Änderung des Lautheitsziels verschiebt die Grenze mit. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In ausreichend leisen Pausen hält er still. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
+    body ("Leveler: optionaler laufender Ausgleich leiser und lauter Passagen. Bei neuen Instanzen standardmäßig Aus; Lernen ändert die gewählte Stärke nicht. Die Anzeige nennt Aus, Sanft, Normal oder Stark. Aus beendet nur das laufende Nachregeln; die feste Grundkorrektur bleibt erhalten. "
+          "LERNEN bestimmt getrennte Bereiche und langsame Zeiten aus der Aufnahme. Ein Klick auf LEVELER zeigt die Details unten anstelle der fünf EQ-Bänder. ZURÜCK zeigt wieder die EQ-Regler; deren Wirkung bleibt die ganze Zeit erhalten. NACHREGELN AB zeigt die tatsächliche Grenze direkt in LUFS. Beispiel: −39 LUFS. Unterhalb hält der Leveler die bisherige Verstärkung, ohne das Audio stummzuschalten. Der Messpunkt liegt nach der Grundkorrektur; eine Änderung des Lautheitsziels verschiebt die Grenze mit. Alte Projekte behalten bis zum erneuten Lernen ihre bisherige Regelung mit bis zu ±10 dB. In der neuen Arbeitsweise hält eine zusätzliche kurze Aktivitätsmessung die Regelung in Pausen still. Nach einem neuen Einsatz wartet die Aufwärtsregelung kurz auf eine belastbare Lautheitsmessung. Das Audio bleibt offen. Er kann die integrierte Lautheit verändern; Die Nachmessung prüft diese Wirkung am Lernmitschnitt nach. Bei jedem Wiedergabestart beginnt er neutral, genau wie beim Export. Die Grundverstärkung steht ab dem ersten Sample bereit.");
     body ("Messwert oben rechts in der Karte: die gemessene Lautheit des Ausgangs, integriert nach EBU R128, wie sie ein Loudness-Meter am Ende einer "
           "Passage anzeigt (ausreichend leise Abschnitte werden ausgeblendet). Die Messung beginnt bei jedem Wiedergabestart neu, ein Klick setzt sie sofort zurück. "
           "Orange heißt: innerhalb von ±1 LU um das Ziel. Erst nach einigen Sekunden Sprache ist der Wert aussagekräftig.");
     note ("Oben im Klangbild steht zusätzlich MOMENTAN: die Lautheit der letzten 0,4 Sekunden. Sie springt mit der Sprache und fällt in Pausen ab, zum Prüfen des Ziels taugt nur der integrierte Wert.");
 
     head ("Allgemein");
-    body ("Doppelganger ist latenzfrei. Nach dem Lernen hält ein Spitzenschutz die Sample-Spitzen unter −1 dBFS. Bestehende Projekte behalten ihre gespeicherten Einstellungen bis zum erneuten Lernen.");
+    body ("Doppelganger ist latenzfrei. Der getrennte SPITZENSCHUTZ in den Pegel-Details begrenzt bei Bedarf Sample-Spitzen auf −1 dBFS; er ist keine True-Peak-Begrenzung. Neue Instanzen starten mit ausgeschaltetem Schutz. Bestehende Projekte behalten den bisherigen Signalweg einschließlich ihrer alten Kopplung an die automatische Einrichtung, bis ausdrücklich neu gelernt oder der Spitzenschutz umgestellt wird.");
     body ("Look: Dunkel / Hell. Das Fenster ist am rechten unteren Rand skalierbar (50–300 %). Beides wird mit dem Projekt gespeichert.");
 
     head ("Idee und Konzept");
@@ -720,6 +720,15 @@ public:
             else
                 attachments[i] = std::make_unique<APVTS::SliderAttachment> (proc.apvts, ids[i], sliders[i]);
         }
+        guardButton.setName ("peakGuard");
+        guardButton.setTooltip (juce::String::fromUTF8 ("Optionaler Spitzenschutz bei −1 dBFS. Der automatische Trim berücksichtigt die gemessene Spitzenreserve auch bei ausgeschaltetem Schutz. Bei neuen Instanzen aus. Keine True-Peak-Begrenzung."));
+        guardButton.onClick = [this]
+        {
+            auto* p = proc.apvts.getParameter ("guardMode");
+            p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (proc.isPeakGuardEnabled() ? 1.0f : 2.0f)); p->endChangeGesture();
+            timerCallback();
+        };
+        addAndMakeVisible (guardButton);
         setName ("levelerDetailsPanel");
         setSize (632, 76);
         timerCallback();
@@ -738,6 +747,7 @@ public:
             labels[i].setBounds (x, 0, width, 15);
             sliders[i].setBounds (x + 4, 15, width - 8, 44);
         }
+        guardButton.setBounds (getWidth() - 166, 60, 166, 16);
     }
     void setColours (juce::Colour background, juce::Colour foreground)
     { bg = background; fg = foreground; repaint(); }
@@ -751,22 +761,26 @@ public:
         const bool active = value ("learnedLeveler") > 0.5f;
         juce::String status = active ? "Wirksam +" + juce::String (value ("levelUp") * strength, 1)
             + " / -" + juce::String (value ("levelDown") * strength, 1) + " dB"
-            : juce::String::fromUTF8 ("Bestehende Einstellungen. Erneut LERNEN bestimmt die Pegelbereiche.");
+            : juce::String::fromUTF8 ("Bisherige Regelung. Neu LERNEN für neue Trim-Prüfung.");
         if (active)
-            status += juce::String::fromUTF8 ("  ·  Grund ") + juce::String (proc.getEngine().meterStaticDb.load(), 1)
+            status += juce::String::fromUTF8 ("  ·  Trim ") + juce::String (proc.getEngine().meterStaticDb.load(), 1)
                 + juce::String::fromUTF8 (" dB  ·  Ausgleich ") + juce::String (proc.getEngine().meterRideDb.load(), 1) + " dB";
-        g.drawFittedText (status, 0, 61, getWidth(), 15, juce::Justification::centredLeft, 1);
+        g.drawFittedText (status, 0, 61, getWidth() - 174, 15, juce::Justification::centredLeft, 1);
     }
 private:
     using APVTS = juce::AudioProcessorValueTreeState;
     void timerCallback() override
     {
         const bool current = proc.apvts.getRawParameterValue ("learnedLeveler")->load() > .5f;
-        for (auto& s : sliders) s.setEnabled (current);
+        for (auto& s : sliders) s.setEnabled (current || proc.isPreparationMode());
+        const bool guard = proc.isPeakGuardEnabled();
+        guardButton.setToggleState (guard, juce::dontSendNotification);
+        guardButton.setButtonText (guard ? "SPITZENSCHUTZ AN" : "SPITZENSCHUTZ AUS");
         repaint();
     }
     DoppelgangerProcessor& proc;
     juce::Colour bg, fg;
+    juce::TextButton guardButton;
     std::array<juce::Label, 5> labels;
     std::array<juce::Slider, 5> sliders;
     std::array<std::unique_ptr<APVTS::SliderAttachment>, 5> attachments;
@@ -829,7 +843,7 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     deesserRange = std::make_unique<DeesserRange> (proc.apvts);
     content.addAndMakeVisible (*deesserRange);
     setupKnob (levelerKnob, "leveler", u8 ("LEVELER"),
-               u8 ("Stärke des laufenden Lautstärkeausgleichs: Aus, Sanft, Normal oder Stark. Die feste Grundkorrektur bleibt auch bei Aus erhalten. Doppelklick: Normal."), 50.0);
+               u8 ("Zusätzlicher laufender Lautstärkeausgleich: Aus, Sanft, Normal oder Stark. Standard: Aus. Der feste Trim bleibt auch bei Aus erhalten. Doppelklick: Aus."), 0.0);
     amountKnob.slider.setName ("toneMatch");
     levelerKnob.slider.setName ("levelBalance");
     // Only the GUI uses plain-language strengths. Host values/automation remain unchanged percentages.
@@ -842,7 +856,7 @@ DoppelgangerEditor::DoppelgangerEditor (DoppelgangerProcessor& p) : AudioProcess
     levelerKnob.slider.updateText();
     levelerKnob.label.setVisible (false);
     levelerDetailsButton.setName ("levelerDetails");
-    levelerDetailsButton.setTooltip (u8 ("Zeigt die Pegel-Details unten anstelle der EQ-Regler. ZURÜCK zeigt wieder den EQ. Für den normalen Ablauf genügt LERNEN."));
+    levelerDetailsButton.setTooltip (u8 ("Zeigt Leveler-Details und den getrennten Spitzenschutz unten anstelle der EQ-Regler. ZURÜCK zeigt wieder den EQ. LERNEN bestimmt den festen Trim; der Leveler bleibt bei neuen Instanzen aus."));
     levelerDetailsButton.onClick = [this]
     {
         showLevelerDetails (! showingLevelerDetails);
@@ -1014,7 +1028,7 @@ void DoppelgangerEditor::updateAutopilotReport()
 {
     const auto& i = shown;
     autoLine = {}; autoState = 0;
-    juce::StringArray tip { u8 ("LERNEN misst Klang und Lautheit und stellt beides gemeinsam ein. Eine typische Sprachpassage abspielen. Danach bleibt die Klangkurve fest; der Leveler regelt langsam weiter.") };
+    juce::StringArray tip { u8 ("LERNEN misst Klang und Lautheit und bestimmt Klangkorrektur und festen Trim. Eine normale, repräsentative Sprachpassage abspielen. Der Leveler ist zusätzlich wählbar und bei neuen Instanzen aus. Der Trim berücksichtigt die Spitzenreserve des Mitschnitts; das Ziel kann deshalb unterschritten werden.") };
     if (proc.isLearning() || ! i.profile.valid || i.needsRelearnForLoudness)
     {
         autoTip = tip.joinIntoString ("\n");
@@ -1035,7 +1049,9 @@ void DoppelgangerEditor::updateAutopilotReport()
         warnings.add (u8 ("Eingang übersteuert: Aufnahme verzerrt"));
     if (i.profile.noiseSnrDb >= 0.0f && i.profile.noiseSnrDb < dop::autopilot::kNoiseWarnSnrDb)
         warnings.add (u8 ("Rauschen hörbar: vorher entrauschen"));
-    if (i.calibration.ok && std::abs (i.calibration.outLufs - proc.apvts.getRawParameterValue ("target")->load()) > 0.5f)
+    if (i.calibrationCurrent && i.calibration.headroomLimited)
+        warnings.add (u8 ("Trim durch Spitzenreserve begrenzt: ") + db1 (i.calibration.outLufs) + " LUFS");
+    else if (i.calibration.ok && std::abs (i.calibration.outLufs - proc.apvts.getRawParameterValue ("target")->load()) > 0.5f)
         warnings.add (u8 ("Ziel nicht erreicht (") + db1 (i.calibration.outLufs) + u8 (" LUFS): Aufnahme extrem leise/laut"));
     if (i.calibration.ok && i.calibration.guardDb > dop::autopilot::kGuardWarnDb)
         warnings.add (u8 ("Sehr laute Spitzen: Spitzenschutz senkt bis ") + db1 (i.calibration.guardDb) + " dB");
@@ -1076,6 +1092,8 @@ void DoppelgangerEditor::updateAutopilotReport()
 
     if (i.calibrationPending)
         autoLine = u8 ("Lautheit wird geprüft …");
+    else if (proc.isPreparationMode() && ! i.calibration.trimMeasured)
+        autoLine = u8 ("Für Trim-Prüfung bitte neu lernen");
     else if (! warnings.isEmpty())
     {
         autoLine = warnings[0];
