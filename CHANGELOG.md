@@ -1,6 +1,6 @@
 # Änderungen
 
-## 2.7 – in Entwicklung
+## 2.7 – 14. Dezember 2026
 
 - Fester Trim mit gemessener Spitzenreserve; das gewählte Lautheitsziel wird nicht durch zusätzliche Begrenzung erzwungen.
 - Neue Instanzen: Leveler und separat bedienbarer Spitzenschutz aus. Lernen bereitet optionale Regelbereiche vor und behält die gewählte Stärke bei.
